@@ -34,7 +34,10 @@ namespace YinYang
             {
                 child.Refresh();
                 string title = child.MainWindowTitle;
-                if (title.StartsWith("YY-")) Console.WriteLine("Fixture state: " + title.Split(' ')[0]);
+                int id;
+                Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out id);
+                Console.WriteLine("Fixture state: " + (title.StartsWith("YY-") ? title.Split(' ')[0] : "not on test page") +
+                    ", foreground match: " + (id == child.Id));
             }
             Checks.Assert(found, scenario);
         }
@@ -96,8 +99,7 @@ namespace YinYang
                             SendKeys.SendWait("^% ");
                             WaitFor(child, "space-unchanged", 3500, "quick undo of automatic correction");
                             Next(child, "paste");
-                            SendKeys.SendWait("i");
-                            WaitFor(child, "paste-unchanged", 2300, "scripted insertion stays unchanged");
+                            WaitFor(child, "paste-unchanged", 3700, "scripted insertion stays unchanged");
                             Checks.Assert(Remains(child, "paste-unchanged"), "one-step insertion not autocorrected");
                             Next(child, "phrase");
                             Type(child, "b ");

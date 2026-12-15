@@ -4,9 +4,9 @@
 
 <h1 align="center">YinYang</h1>
 
-**Windows 10/11** · [Скачать YinYang.exe](https://github.com/ilichex/yinyang_switcher/releases/download/windows-v0.1.0/YinYang.exe) · [Инструкция и сборка](windows/README.md)
+**Windows 10/11** · [Скачать YinYang.exe](https://github.com/ilichex/yinyang_switcher/releases/download/windows-v0.2.0/YinYang.exe) · [Настройки, перенос и сборка](windows/README.md)
 
-На Windows выдели текст или поставь курсор после слова и нажми **Ctrl + Alt + Пробел**. Эта версия работает по команде. Далее описана автоматическая версия для macOS.
+На Windows нажми **Ctrl + Alt + Пробел** в текстовом поле. Автоисправление по пробелу можно включить для выбранных программ. Далее описана версия для macOS.
 
 <p align="center">
   <b>Пишите и не думайте о раскладке.</b><br>

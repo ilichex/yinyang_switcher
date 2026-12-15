@@ -18,6 +18,7 @@ namespace YinYang
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { public int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attr, out Rect bounds, int length);
 
         private static bool Wait(Func<bool> test, int milliseconds = 6000)
         {
@@ -57,6 +58,8 @@ namespace YinYang
             Rect bounds;
             if (Native.GetWindowThreadProcessId(hwnd, out id) == 0 || id != app.Id || !GetWindowRect(hwnd, out bounds))
                 throw new InvalidOperationException("Only the isolated app window may be captured.");
+            Rect frameBounds;
+            if (DwmGetWindowAttribute(hwnd, 9, out frameBounds, Marshal.SizeOf(typeof(Rect))) == 0) bounds = frameBounds;
             int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
             if (width <= 0 || height <= 0 || width > 2000 || height > 1700)
                 throw new InvalidOperationException("Unexpected fixture bounds.");

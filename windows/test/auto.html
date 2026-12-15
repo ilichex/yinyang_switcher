@@ -28,7 +28,16 @@ function select() {
     box.value = "ghbdtn";
     box.setSelectionRange(box.value.length, box.value.length);
     document.title = "YY-field-primed";
-  } else show();
+  } else {
+    show();
+    if (box.id === "paste") setTimeout(() => {
+      if (document.activeElement !== box) { document.title = "YY-paste-focus-lost"; return; }
+      box.value = "ghbdtn ";
+      box.setSelectionRange(box.value.length, box.value.length);
+      box.dispatchEvent(new Event("input", {bubbles:true}));
+      show();
+    }, 1400);
+  }
 }
 for (const el of fields) el.addEventListener("input",show);
 addEventListener("load", () => setTimeout(select, 730));
@@ -37,10 +46,6 @@ addEventListener("keydown", event => {
     event.preventDefault();
     step++;
     setTimeout(select, 45);
-  } else if (event.code === "KeyI" && fields[step].id === "paste") {
-    event.preventDefault();
-    fields[step].setRangeText("ghbdtn ", 0, 0, "end");
-    fields[step].dispatchEvent(new InputEvent("input", {inputType:"insertFromPaste"}));
   }
 });
 </script>

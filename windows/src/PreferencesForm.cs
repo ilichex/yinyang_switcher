@@ -26,8 +26,8 @@ namespace YinYang
             AccessibleName = "Настройки YinYang";
             Icon = icon;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(682, 488);
-            MinimumSize = new Size(680, 526);
+            ClientSize = new Size(682, 520);
+            MinimumSize = new Size(680, 558);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 10);
@@ -37,7 +37,7 @@ namespace YinYang
             title.Font = new Font("Segoe UI", 16, FontStyle.Bold);
             var subtitle = TextLabel("Раскладка RU ↔ EN  ·  Windows " + Tray.Version.ToString(3), 24, 49, 620, 25);
             subtitle.ForeColor = SystemColors.GrayText;
-            tabs.SetBounds(18, 83, 646, 339);
+            tabs.SetBounds(18, 83, 646, 371);
             tabs.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             var keys = Page("Клавиши");
             var apps = Page("Приложения");
@@ -108,10 +108,10 @@ namespace YinYang
             export.Click += (s, e) => Export();
             system.Controls.Add(TextLabel("Новый exe не устанавливается без твоего действия.", 17, 269, 587, 35));
 
-            notice = TextLabel("", 22, 429, 440, 48);
+            notice = TextLabel("", 22, 461, 410, 48);
             notice.Anchor = BottomLeft | AnchorStyles.Right;
-            var save = Button(this, "Сохранить", 438, 436, 107, AnchorStyles.Bottom | AnchorStyles.Right);
-            var close = Button(this, "Закрыть", 555, 436, 107, AnchorStyles.Bottom | AnchorStyles.Right);
+            var save = Button(this, "Сохранить", 438, 468, 107, AnchorStyles.Bottom | AnchorStyles.Right);
+            var close = Button(this, "Закрыть", 555, 468, 107, AnchorStyles.Bottom | AnchorStyles.Right);
             save.Click += (s, e) => Save();
             close.Click += (s, e) => Close();
             CancelButton = close;
