@@ -10,29 +10,34 @@ namespace YinYang
 
     internal static class Correction
     {
-        internal static Outcome Run(Target target, bool switchLayout, Reversal previous = null, Reversal output = null)
+        internal static Outcome Run(Target target, bool switchLayout, Reversal previous = null, Reversal output = null,
+            Preferences prefs = null, Lessons lessons = null, Boundary boundary = null, Func<bool> proceed = null)
         {
             try
             {
-                if (!target.Ready()) return Outcome.FocusMoved;
+                if (boundary == null ? !target.Ready() : !target.Valid()) return Outcome.FocusMoved;
                 if (!target.Allowed()) return Outcome.Protected;
+                string path = target.Path;
+                if (path == null || prefs != null && prefs.IsExcluded(path) || boundary != null &&
+                    (prefs == null || !prefs.AllowsAuto(path) || proceed == null || !proceed()))
+                    return Outcome.Protected;
                 string cls = Native.ClassName(target.Focus);
                 Lang next;
                 Outcome status;
-                using (var spelling = new Spelling())
+                using (var intent = new Intent(target, path, prefs, lessons, previous, output, boundary, proceed))
                 {
-                    if (cls == "Edit" || cls.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase))
-                        status = PlainEdit.Correct(target, spelling.Known, previous, output, out next);
+                    if (PlainEdit.Matches(cls))
+                        status = PlainEdit.Correct(target, intent, out next);
                     else
-                        status = AccessibleText.Correct(target, spelling.Known, previous, output, out next);
+                        status = AccessibleText.Correct(target, intent, out next);
                 }
-                if (status == Outcome.Changed && switchLayout && target.Valid())
+                if (status == Outcome.Changed && switchLayout && target.Valid() && (proceed == null || proceed()))
                     Native.ChangeLayout(target.Focus, next);
                 return status;
             }
             // Окно закрылось, приложение не отвечает или отказало в доступе.
             // Не пытаемся обращаться по другому каналу после ошибки.
-            #if YY_TEST
+#if YY_TEST
             catch (Exception ex)
             {
                 Console.WriteLine("Isolated diagnostic: " + ex.GetType().Name + Environment.NewLine + ex.StackTrace);
@@ -49,7 +54,12 @@ namespace YinYang
         private const uint GetLine = 0xC4, LineFromChar = 0xC9, LineIndex = 0xBB, LineLength = 0xC1;
         private const uint SetSelection = 0xB1, ReplaceSelection = 0xC2, GetPasswordChar = 0xD2;
 
-        private static bool Editable(IntPtr hwnd)
+        internal static bool Matches(string cls)
+        {
+            return cls == "Edit" || cls.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool Editable(IntPtr hwnd)
         {
             int style = Native.GetWindowLong(hwnd, -16);
             return style != 0 && (style & (0x20 | 0x800)) == 0 &&
@@ -57,9 +67,9 @@ namespace YinYang
         }
 
         // Не считываем весь документ. Только строки выделения или одна строка курсора.
-        private static string Read(IntPtr hwnd, int start, int end)
+        private static string Read(IntPtr hwnd, int start, int end, bool automatic = false)
         {
-            if (start < 0 || end < start || end - start > Converter.Limit) return null;
+            if (start < 0 || end < start || end - start > Converter.Limit || automatic && start != end) return null;
             bool selected = start != end;
             int first = Native.Message(hwnd, LineFromChar, start, IntPtr.Zero);
             int last = Native.Message(hwnd, LineFromChar, end, IntPtr.Zero);
@@ -72,8 +82,8 @@ namespace YinYang
                 {
                     int offset = Native.Message(hwnd, LineIndex, line, IntPtr.Zero);
                     int length = Native.Message(hwnd, LineLength, offset, IntPtr.Zero);
-                    if (offset < 0 || length < 0 || length > Converter.Limit) return null;
-                    Marshal.WriteInt16(buf, Converter.Limit + 1);
+                    if (offset < 0 || length < 0 || length > (automatic ? Boundary.Length : Converter.Limit)) return null;
+                    Marshal.WriteInt16(buf, (short)((automatic ? Boundary.Length : Converter.Limit) + 1));
                     if (Native.Message(hwnd, GetLine, line, buf) != length) return null;
                     int from = selected ? Math.Max(0, start - offset) : Math.Max(0, end - offset - Converter.Context);
                     int to = Math.Min(end - offset, length);
@@ -87,43 +97,49 @@ namespace YinYang
                     }
                 }
             }
-            finally { Marshal.FreeHGlobal(buf); }
+            finally
+            {
+                for (int i = 0; i < (Converter.Limit + 2) * 2; i += 4) Marshal.WriteInt32(buf, i, 0);
+                Marshal.FreeHGlobal(buf);
+            }
             return selected && text.Length != end - start ? null : text.ToString();
         }
 
-        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell,
-            Reversal previous, Reversal output, out Lang next)
+        internal static Outcome Correct(Target target, Intent intent, out Lang next)
         {
             next = Lang.None;
             IntPtr hwnd = target.Focus;
-            if (!Editable(hwnd)) return Outcome.Protected;
+            if (!Editable(hwnd) || !intent.Current()) return Outcome.Protected;
             int start, end, a, b;
             Native.GetSelection(hwnd, out start, out end);
             int readFrom = start;
             Change plan = null;
+            var previous = intent.Previous;
+            if (intent.IsAutomatic && start != end) return Outcome.Unchanged;
             if (start == end && previous != null && previous.Matches(target, null, end))
             {
                 int priorStart = end - previous.Length;
                 plan = previous.Restore(Read(hwnd, priorStart, end));
                 if (plan != null) readFrom = priorStart;
             }
-            string original = plan == null ? Read(hwnd, start, end) : plan.Original;
+            string original = plan == null ? Read(hwnd, start, end, intent.IsAutomatic) : plan.Original;
             if (original == null) return Outcome.TooLong;
-            if (plan == null) plan = Converter.Plan(original, start != end, spell);
+            if (plan == null) plan = intent.Plan(original, start != end);
             if (plan == null) return Outcome.Unchanged;
-            if (!target.Valid() || !Editable(hwnd)) return Outcome.FocusMoved;
+            if (!target.Valid() || !Editable(hwnd) || !intent.Current()) return Outcome.FocusMoved;
             Native.GetSelection(hwnd, out a, out b);
-            if (start != a || end != b || Read(hwnd, readFrom, b) != original || !target.Valid()) return Outcome.FocusMoved;
+            if (start != a || end != b || Read(hwnd, readFrom, b, intent.IsAutomatic) != original || !target.Valid() || !intent.Current()) return Outcome.FocusMoved;
             int from = end - original.Length + plan.Start;
             int to = from + plan.Original.Length;
             if (start != from || end != to) Native.Message(hwnd, SetSelection, from, new IntPtr(to));
             Native.GetSelection(hwnd, out a, out b);
-            if (a != from || b != to || !target.Valid() || !Editable(hwnd)) return Outcome.FocusMoved;
-            if (output != null) output.Save(target, null, from + plan.Replacement.Length, plan);
+            if (a != from || b != to || !target.Valid() || !Editable(hwnd) || !intent.Current()) return Outcome.FocusMoved;
+            intent.Mark(target, null, from + plan.Replacement.Length, plan);
             IntPtr replacement = Marshal.StringToHGlobalUni(plan.Replacement);
             try { Native.Message(hwnd, ReplaceSelection, 1, replacement); }
             finally { Marshal.ZeroFreeGlobalAllocUnicode(replacement); }
             next = plan.Language;
+            intent.Succeeded(plan);
             return Outcome.Changed;
         }
     }
@@ -133,7 +149,7 @@ namespace YinYang
     internal static class AccessibleText
     {
         private const int ControlEdit = 50004, ControlDocument = 50030;
-        private const int TextPatternId = 10014, ValuePatternId = 10002;
+        internal const int TextPatternId = 10014, ValuePatternId = 10002;
         private const int Secret = 30019, ReadOnly = 40015;
         private const TextPatternRangeEndpoint Start = (TextPatternRangeEndpoint)0;
         private const TextPatternRangeEndpoint End = (TextPatternRangeEndpoint)1;
@@ -153,7 +169,7 @@ namespace YinYang
             return secret is bool && !(bool)secret;
         }
 
-        private static bool Readable(IUIAutomationTextRange range, IUIAutomationElement field)
+        internal static bool Readable(IUIAutomationTextRange range, IUIAutomationElement field)
         {
             object readOnly = range.GetAttributeValue(ReadOnly);
             if (readOnly is bool && (bool)readOnly) return false;
@@ -162,7 +178,7 @@ namespace YinYang
             return readOnly is bool && !(bool)readOnly;
         }
 
-        private static IUIAutomationTextRange Selection(IUIAutomationTextPattern pattern)
+        internal static IUIAutomationTextRange Selection(IUIAutomationTextPattern pattern)
         {
             var ranges = pattern.GetSelection();
             return ranges != null && ranges.Length == 1 ? ranges.GetElement(0) : null;
@@ -181,15 +197,14 @@ namespace YinYang
                 a.CompareEndpoints(End, b, End) == 0;
         }
 
-        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell,
-            Reversal previous, Reversal output, out Lang next)
+        internal static Outcome Correct(Target target, Intent intent, out Lang next)
         {
             next = Lang.None;
             var client = Client();
             // Chromium создаёт дерево доступности по первому запросу. До готовности
             // дерево может вернуть саму страницу вместо поля ввода. Проверяем
             // только метаданные, не читаем содержимое и не повторяем замену.
-            if (Native.ClassName(target.Focus).StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal))
+            if (!intent.IsAutomatic && Native.ClassName(target.Focus).StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal))
             {
                 for (int attempt = 0; attempt < 8; attempt++)
                 {
@@ -205,7 +220,7 @@ namespace YinYang
                     Thread.Sleep(55);
                 }
             }
-            if (!target.Valid()) return Outcome.FocusMoved;
+            if (!target.Valid() || !intent.Current()) return Outcome.FocusMoved;
             var field = client.GetFocusedElement();
             if (!Editable(field)) return Outcome.Protected;
             var pattern = field.GetCurrentPattern(TextPatternId) as IUIAutomationTextPattern;
@@ -219,17 +234,20 @@ namespace YinYang
             catch (COMException) { }
             var range = selected ? initial : initial.Clone();
             Change plan = null;
+            var previous = intent.Previous;
+            if (intent.IsAutomatic && selected) return Outcome.Unchanged;
             if (!selected && previous != null && previous.Matches(target, id, -1))
             {
                 range.MoveEndpointByUnit(Start, Character, -previous.Length);
                 plan = previous.Restore(range.GetText(Converter.Limit + 1));
                 if (plan == null) range = initial.Clone();
             }
-            if (!selected && plan == null) range.MoveEndpointByUnit(Start, Character, -Converter.Context);
-            string original = plan == null ? range.GetText(Converter.Limit + 1) : plan.Original;
+            if (!selected && plan == null) range.MoveEndpointByUnit(Start, Character,
+                -(intent.IsAutomatic ? Boundary.Length : Converter.Context));
+            string original = plan == null ? range.GetText(intent.IsAutomatic ? Boundary.Length + 1 : Converter.Limit + 1) : plan.Original;
             if (original == null) return Outcome.Unchanged;
-            if (original.Length > Converter.Limit) return Outcome.TooLong;
-            if (plan == null) plan = Converter.Plan(original, selected, spell);
+            if (original.Length > (intent.IsAutomatic ? Boundary.Length : Converter.Limit)) return Outcome.TooLong;
+            if (plan == null) plan = intent.Plan(original, selected);
             if (plan == null) return Outcome.Unchanged;
             if (!Native.SafeKeys(plan.Replacement)) return Outcome.MultiLine;
 
@@ -242,19 +260,20 @@ namespace YinYang
                 range.MoveEndpointByUnit(Start, Character, -tail - plan.Original.Length);
                 if (tail > 0) range.MoveEndpointByUnit(End, Character, -tail);
             }
-            if (!SameField(client, field, target) || !SameRange(initial, Selection(pattern)) ||
+            if (!intent.Current() || !SameField(client, field, target) || !SameRange(initial, Selection(pattern)) ||
                 range.GetText(Converter.Limit + 1) != plan.Original || !Readable(range, field)) return Outcome.FocusMoved;
             if (!selected) range.Select();
             for (int i = 0; i < 10; i++)
             {
-                if (!SameField(client, field, target)) return Outcome.FocusMoved;
+                if (!intent.Current() || !SameField(client, field, target)) return Outcome.FocusMoved;
                 var check = Selection(pattern);
                 if (SameRange(check, range) && check.GetText(Converter.Limit + 1) == plan.Original &&
-                    Readable(check, field) && SameField(client, field, target))
+                    Readable(check, field) && SameField(client, field, target) && intent.Current())
                 {
-                    if (output != null) output.Save(target, id, -1, plan);
+                    intent.Mark(target, id, -1, plan);
                     if (!Native.ReplaceByInput(target, plan.Replacement)) return Outcome.InputFailed;
                     next = plan.Language;
+                    intent.Succeeded(plan);
                     return Outcome.Changed;
                 }
                 Thread.Sleep(15);

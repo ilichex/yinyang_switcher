@@ -57,6 +57,29 @@ namespace YinYang
             Assert(!Target.Excluded("winword") && !Target.Excluded("chrome") && !Target.Excluded("outlook"), "supported applications");
             Assert(Converter.Flip("ЁёЪъХхЖжЭэБбЮю", Lang.Ru) == "~\u0060}]{[:;\"'<,>.", "windows symbols");
             Assert(Converter.Flip("ёЁ@#%^&", Lang.En) == "ёЁ\"№%:?", "shifted numbers");
+            var pref = new Preferences();
+            Assert(pref.Validate() && !pref.Auto && pref.AutoApps.Length == 0 && !pref.Learn, "auto and learning opt-in");
+            string editor = @"C:\Test\Editor.exe";
+            pref.Auto = true; pref.AutoApps = new[] { editor };
+            Assert(pref.Validate() && pref.AllowsAuto(editor) && !pref.AllowsAuto(@"C:\Other\Editor.exe"), "exact allowlist");
+            pref.Excluded = new[] { editor };
+            Assert(pref.Validate() && !pref.AllowsAuto(editor) && pref.IsExcluded(editor), "exclusions override");
+            Assert(!Binding.Make(0x41, 0).Allowed() && !Binding.Make(0x7B).Allowed() &&
+                Binding.Make(0x72, 0, 3).Allowed(), "configurable Windows bindings");
+            pref.ToggleAuto = pref.Correct;
+            Assert(!pref.Validate(), "no duplicate bindings");
+            var boundary = new Boundary();
+            Assert(!boundary.Observe("ghbdtn "), "ignore one-step paste with space");
+            Assert(!boundary.Observe("ghbdtn") && boundary.Observe("ghbdtn "), "observe same token ending in one space");
+            Assert(!boundary.Observe("other") && !boundary.Observe("ghbdtn "), "no previous match");
+            Assert(!boundary.Observe("ghbdtn") && !boundary.Observe("ghbdtn  "), "ignore repeated space");
+            Assert(Converter.Plan("hello ", false, automatic: true) == null, "automatic keeps valid words");
+            Assert(Converter.Plan("aquvy ", false, automatic: true) == null, "automatic never flips unknown");
+            Assert(Converter.Plan("b ltkf ", false, automatic: true).Replacement == "и дела ", "automatic with context");
+            Assert(Converter.Plan("ghbdtn ", false, learned: key => Decision.En, automatic: true) == null, "auto obeys learned word");
+            Assert(Converter.Plan("приdtn", true).Replacement == "привет", "mixed-layout word");
+            Assert(Converter.Plan("50,5:", true, layout: Lang.Ru).Replacement == "50,5^",
+                "explicit punctuation following number");
             using (var spelling = new Spelling())
             {
                 bool en = spelling.Known("language", Lang.En), ru = spelling.Known("проверить", Lang.Ru);

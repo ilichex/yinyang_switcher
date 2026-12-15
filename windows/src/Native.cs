@@ -48,6 +48,14 @@ namespace YinYang
             public Data data;
         }
 
+        [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(
+            IntPtr process, int flags, StringBuilder name, ref int length);
+        [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(IntPtr token, int type, IntPtr info, int size, out int used);
+        [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+        [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, int index);
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
         [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
@@ -85,6 +93,55 @@ namespace YinYang
                 throw new InvalidOperationException();
         }
 
+        internal static string ProcessImage(int pid)
+        {
+            IntPtr process = OpenProcess(0x1000, false, pid);
+            if (process == IntPtr.Zero) return null;
+            try
+            {
+                var full = new StringBuilder(1040);
+                int length = full.Capacity;
+                return QueryFullProcessImageName(process, 0, full, ref length) ? Settings.PathOrNull(full.ToString()) : null;
+            }
+            finally { CloseHandle(process); }
+        }
+
+        private static int Integrity(int pid)
+        {
+            IntPtr process = OpenProcess(0x1000, false, pid);
+            if (process == IntPtr.Zero) return -1;
+            try
+            {
+                IntPtr token;
+                if (!OpenProcessToken(process, 8, out token)) return -1;
+                try
+                {
+                    int size;
+                    GetTokenInformation(token, 25, IntPtr.Zero, 0, out size);
+                    if (size <= 0 || size > 4096) return -1;
+                    IntPtr info = Marshal.AllocHGlobal(size);
+                    try
+                    {
+                        if (!GetTokenInformation(token, 25, info, size, out size)) return -1;
+                        IntPtr sid = Marshal.ReadIntPtr(info);
+                        int n = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                        return n > 0 ? Marshal.ReadInt32(GetSidSubAuthority(sid, n - 1)) : -1;
+                    }
+                    finally { Marshal.FreeHGlobal(info); }
+                }
+                finally { CloseHandle(token); }
+            }
+            finally { CloseHandle(process); }
+        }
+
+        private static readonly int CurrentIntegrity = Integrity(Process.GetCurrentProcess().Id);
+
+        internal static bool SameOrLowerIntegrity(int pid)
+        {
+            int target = Integrity(pid);
+            return CurrentIntegrity >= 0 && target >= 0 && target <= CurrentIntegrity;
+        }
+
         internal static string ClassName(IntPtr window)
         {
             var name = new StringBuilder(256);
@@ -103,6 +160,15 @@ namespace YinYang
             foreach (int key in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })
                 if ((GetAsyncKeyState(key) & 0x8000) != 0) return false;
             return true;
+        }
+
+        internal static Lang CurrentLanguage(IntPtr focus)
+        {
+            int pid;
+            uint thread = GetWindowThreadProcessId(focus, out pid);
+            if (thread == 0) return Lang.None;
+            long active = GetKeyboardLayout(thread).ToInt64() & 65535;
+            return active == 0x0419 ? Lang.Ru : active == 0x0409 ? Lang.En : Lang.None;
         }
 
         internal static void ChangeLayout(IntPtr focus, Lang lang)
@@ -158,6 +224,14 @@ namespace YinYang
             Focus = Native.Focus(thread);
         }
 
+        internal bool SameTarget(Target other)
+        {
+            return other != null && Window != IntPtr.Zero && Focus != IntPtr.Zero &&
+                other.Window == Window && other.Focus == Focus && other.ProcessId == ProcessId;
+        }
+
+        internal string Path { get { return Native.ProcessImage(ProcessId); } }
+
         internal bool SameWindow()
         {
             return Window != IntPtr.Zero && Focus != IntPtr.Zero && clock.ElapsedMilliseconds < 4000 &&
@@ -182,6 +256,8 @@ namespace YinYang
             switch (process.ToLowerInvariant())
             {
                 case "mstsc": case "msrdc": case "rdclient": case "vmconnect":
+                case "virtualbox": case "virtualboxvm": case "vmware": case "vmware-vmx": case "vmplayer":
+                case "teamviewer": case "anydesk": case "vncviewer": case "rustdesk":
                 case "windowsterminal": case "openconsole": case "conhost":
                 case "cmd": case "powershell": case "pwsh": case "putty": case "mintty":
                 case "credentialuibroker": case "consent": case "logonui":
@@ -193,12 +269,15 @@ namespace YinYang
 
         internal bool Allowed()
         {
-            if (!SameWindow()) return false;
+            if (!SameWindow() || !Native.SameOrLowerIntegrity(ProcessId)) return false;
             using (var app = Process.GetProcessById(ProcessId)) if (Excluded(app.ProcessName)) return false;
             int pid;
             if (Native.GetWindowThreadProcessId(Focus, out pid) == 0) return false;
             if (pid != ProcessId)
+            {
+                if (!Native.SameOrLowerIntegrity(pid)) return false;
                 using (var child = Process.GetProcessById(pid)) if (Excluded(child.ProcessName)) return false;
+            }
             string cls = Native.ClassName(Focus);
             return cls.Length != 0 && cls != "ConsoleWindowClass" && cls != "TscShellContainerClass";
         }

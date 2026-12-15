@@ -17,6 +17,7 @@ namespace YinYang
         private int[] element;
         private byte[] directions, fingerprint;
         private Lang originalLanguage;
+        private bool repeated;
 
         internal int Length { get { return directions == null ? 0 : directions.Length; } }
 
@@ -39,6 +40,7 @@ namespace YinYang
             }
             fingerprint = Hash(to);
             originalLanguage = Converter.Other(change.Language);
+            repeated = change.IsReversal;
             directions = mask;
             element = id;
             pid = target.ProcessId;
@@ -62,7 +64,11 @@ namespace YinYang
             var chars = current.ToCharArray();
             for (int i = 0; i < chars.Length; i++)
                 if (directions[i] != 0) chars[i] = Converter.FlipChar(chars[i], (Lang)directions[i]);
-            return new Change { Original = current, Replacement = new string(chars), Language = originalLanguage };
+            return new Change
+            {
+                Original = current, Replacement = new string(chars), Language = originalLanguage,
+                IsReversal = true, SkipLesson = repeated
+            };
         }
     }
 }

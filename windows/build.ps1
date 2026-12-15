@@ -25,7 +25,7 @@ if (!(Test-Path $tlbimp)) { throw 'Install Windows SDK .NET Framework 4.8 Tools 
 & $tlbimp "$env:WINDIR\System32\UIAutomationCore.dll" "/out:build/interop/NativeUIA.dll" /namespace:NativeUIA /silent
 if ($LASTEXITCODE) { throw 'UI Automation type library import failed' }
 $common = @('/nologo', '/optimize+', '/warnaserror+', '/codepage:65001', '/platform:anycpu',
-    '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
+    '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll', '/r:System.Security.dll',
     "/link:build/interop/NativeUIA.dll",
     "/resource:$out/words.txt,Words")
 $source = @(Get-ChildItem 'windows/src/*.cs' | ForEach-Object { $_.FullName })

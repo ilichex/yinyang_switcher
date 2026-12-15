@@ -14,6 +14,7 @@ namespace YinYang
         public int Start;
         public string Original, Replacement;
         public Lang Language;
+        public bool IsReversal, SkipLesson;
     }
 
     // Индексы UTF-16, как в Win32. Ни текст, ни историю исправлений не сохраняем.
@@ -124,12 +125,65 @@ namespace YinYang
             return i >= 0 && close[i] == last;
         }
 
-        private static Token Examine(Match match, Func<string, Lang, bool> spell)
+        private static string Symbols(string token, Lang source)
+        {
+            if (source == Lang.None || token.AnyLetter()) return token;
+            int boundary = 0;
+            if (token.IndexOfAny("0123456789".ToCharArray()) >= 0)
+            {
+                while (boundary < token.Length && (Char.IsNumber(token[boundary]) || ".,+-−".IndexOf(token[boundary]) >= 0)) boundary++;
+                if (boundary == 0) return token;
+                for (int i = boundary; i < token.Length; i++) if (Char.IsNumber(token[i])) return token;
+            }
+            return token.Substring(0, boundary) + Flip(token.Substring(boundary), source);
+        }
+
+        private static bool AnyLetter(this string s)
+        {
+            foreach (char c in s) if (Char.IsLetter(c)) return true;
+            return false;
+        }
+
+        private static string Key(string body, Lang source)
+        {
+            var lower = body.ToLowerInvariant();
+            return source == Lang.Ru ? Flip(lower, Lang.Ru) : lower;
+        }
+
+        private static Token Examine(Match match, Func<string, Lang, bool> spell, Func<string, Decision> learned,
+            Lang layout, bool automatic)
         {
             string s = match.Value;
             var t = new Token { Index = match.Index, Original = s, Manual = s, Smart = s };
             Lang from = t.From = Detect(s);
-            if (from == Lang.None || Guarded(s)) return t;
+            if (from == Lang.None)
+            {
+                if (!s.AnyLetter())
+                {
+                    if (!automatic) t.Manual = Symbols(s, layout);
+                    t.From = layout;
+                    return t;
+                }
+                if (Guarded(s)) return t;
+                bool hasRu = false, hasEn = false;
+                foreach (char c in s)
+                {
+                    if (!Char.IsLetter(c)) continue;
+                    Lang letter = Detect(c.ToString());
+                    if (letter == Lang.None) return t;
+                    hasRu |= letter == Lang.Ru;
+                    hasEn |= letter == Lang.En;
+                }
+                if (!hasRu || !hasEn) return t;
+                string en = Flip(s, Lang.Ru), ru = Flip(s, Lang.En);
+                int a = Score(en, Lang.En, spell), b = Score(ru, Lang.Ru, spell);
+                if (a == b) return t;
+                t.Result = a > b ? Lang.En : Lang.Ru;
+                t.From = Other(t.Result);
+                t.Smart = t.Manual = a > b ? en : ru;
+                return t;
+            }
+            if (Guarded(s)) return t;
             Lang to = Other(from);
             int start = 0, end = s.Length;
             // Парные кавычки и скобки и завершающее оформление оставляем на месте.
@@ -140,6 +194,10 @@ namespace YinYang
             string flipped = Flip(body, from);
             int keep = Score(body, from, spell), change = Score(flipped, to, spell);
             if (keep > 0) t.Result = from;
+            Decision preference = learned == null ? Decision.Unknown : learned(Key(body, from));
+            if (automatic && (keep > 0 || preference == Decision.Leave ||
+                preference == (from == Lang.En ? Decision.En : Decision.Ru))) return t;
+            if (preference == (to == Lang.En ? Decision.En : Decision.Ru) && keep == 0) change = 3;
             if (change == 0)
             {
                 // «ghbdtn,» → «привет,», но «rke,» → «клуб».
@@ -180,9 +238,11 @@ namespace YinYang
 
         // Для выделения — умная замена или инверсия целиком. Без выделения меняем
         // только ошибочный хвост текущей строки, не затрагивая начало документа.
-        internal static Change Plan(string text, bool selected, Func<string, Lang, bool> spell = null)
+        internal static Change Plan(string text, bool selected, Func<string, Lang, bool> spell = null,
+            Lang layout = Lang.None, Func<string, Decision> learned = null, bool automatic = false)
         {
-            if (String.IsNullOrWhiteSpace(text) || text.Length > Limit || text.IndexOf('\0') >= 0) return null;
+            if (String.IsNullOrWhiteSpace(text) || text.Length > Limit || text.IndexOf('\0') >= 0 ||
+                automatic && (selected || !text.EndsWith(" ", StringComparison.Ordinal))) return null;
             int offset = 0;
             if (!selected)
             {
@@ -197,7 +257,7 @@ namespace YinYang
             var tokens = new List<Token>();
             var matches = words.Matches(text);
             int first = selected ? 0 : Math.Max(0, matches.Count - 4);
-            for (int i = first; i < matches.Count; i++) tokens.Add(Examine(matches[i], spell));
+            for (int i = first; i < matches.Count; i++) tokens.Add(Examine(matches[i], spell, learned, layout, automatic));
             if (tokens.Count == 0) return null;
             Token last = tokens[tokens.Count - 1];
             if (!selected && last.Manual == last.Original && last.Smart == last.Original) return null;
@@ -212,6 +272,7 @@ namespace YinYang
                 if (!aligns) { t.Smart = t.Original; t.Result = t.From; }
             }
             bool smart = selected ? tokens.Exists(t => t.Smart != t.Original) : last.Smart != last.Original;
+            if (automatic && !smart) return null;
             int begin = 0;
             if (!selected)
             {
