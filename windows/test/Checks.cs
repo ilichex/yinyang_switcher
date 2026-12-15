@@ -217,6 +217,7 @@ namespace YinYang
             try
             {
                 if (args.Length != 0 && args[0] == "desktop") return Desktop();
+                if (args.Length != 0 && args[0] == "settings") return SettingsChecks.Run();
                 if (args.Length != 0 && args[0] == "browser") return Browser.Run(args[1]);
                 if (args.Length != 0 && args[0] == "auto") return AutomaticChecks.Run(args[1], true);
                 if (args.Length != 0 && args[0] == "unlisted") return AutomaticChecks.Run(args[1], false);

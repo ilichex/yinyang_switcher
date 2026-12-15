@@ -56,6 +56,7 @@ namespace YinYang
             prefs = settings.Load(out first, out invalid);
             string error;
             hotkeyReady = window.Bind(prefs, out error);
+            bool fallbackUsed = !hotkeyReady;
             if (!hotkeyReady)
             {
                 // Мы не уничтожаем сохранённое сочетание из-за чужого временного захвата.
@@ -103,6 +104,7 @@ namespace YinYang
             if (first && !trayOnly) Open();
             if (invalid) Notify("Настройки не прочитались. Работаю с безопасными значениями, файл не изменён.");
             else if (!hotkeyReady) Notify("Не удалось назначить горячую клавишу. Открой настройки.");
+            else if (fallbackUsed) Notify("Сохранённое сочетание занято. Сейчас: " + prefs.Correct + ".");
         }
 
         private void Tick()
@@ -308,6 +310,8 @@ namespace YinYang
             icon.ShowBalloonTip(4500, "YinYang", message, ToolTipIcon.Info);
         }
 
+        internal void Reopen() { Back(Open); }
+
         private void OpenSettings(int tab = 0)
         {
             if (options == null || options.IsDisposed) options = new PreferencesForm(this, brand);
@@ -417,16 +421,22 @@ namespace YinYang
         {
             bool first;
             using (var single = new Mutex(true, @"Local\YinYang.Windows.1", out first))
+            using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\YinYang.Windows.Reopen"))
             {
                 if (!first)
                 {
-                    if (args.Length != 1 || args[0] != "--tray")
-                        MessageBox.Show("YinYang уже запущен. Нажми на его значок рядом с часами.", "YinYang");
+                    if (args.Length != 1 || args[0] != "--tray") reopen.Set();
                     return;
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new Tray(args.Length == 1 && args[0] == "--tray"));
+                using (var tray = new Tray(args.Length == 1 && args[0] == "--tray"))
+                {
+                    var registration = ThreadPool.RegisterWaitForSingleObject(reopen,
+                        (o, timeout) => { if (!timeout) tray.Reopen(); }, null, Timeout.Infinite, false);
+                    try { Application.Run(tray); }
+                    finally { registration.Unregister(null); }
+                }
                 GC.KeepAlive(single);
             }
         }

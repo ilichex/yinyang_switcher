@@ -37,7 +37,7 @@ addEventListener("keydown", event => {
     event.preventDefault();
     step++;
     setTimeout(select, 45);
-  } else if (event.key === "F3" && fields[step].id === "paste") {
+  } else if (event.code === "KeyI" && fields[step].id === "paste") {
     event.preventDefault();
     fields[step].setRangeText("ghbdtn ", 0, 0, "end");
     fields[step].dispatchEvent(new InputEvent("input", {inputType:"insertFromPaste"}));

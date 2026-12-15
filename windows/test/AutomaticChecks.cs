@@ -96,7 +96,8 @@ namespace YinYang
                             SendKeys.SendWait("^% ");
                             WaitFor(child, "space-unchanged", 3500, "quick undo of automatic correction");
                             Next(child, "paste");
-                            SendKeys.SendWait("{F3}");
+                            SendKeys.SendWait("i");
+                            WaitFor(child, "paste-unchanged", 2300, "scripted insertion stays unchanged");
                             Checks.Assert(Remains(child, "paste-unchanged"), "one-step insertion not autocorrected");
                             Next(child, "phrase");
                             Type(child, "b ");

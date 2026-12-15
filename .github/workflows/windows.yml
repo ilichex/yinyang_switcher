@@ -28,6 +28,17 @@ jobs:
       - name: Edge absent from allowlist
         if: success() || failure()
         run: ./build/windows/Checks.exe unlisted "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+      - name: Real settings UI and saved hotkeys
+        if: success() || failure()
+        run: ./build/windows/Checks.exe settings
+      - name: Retain isolated settings screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-qa
+          path: build/qa/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Keep only the tested executable, checksum and release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
