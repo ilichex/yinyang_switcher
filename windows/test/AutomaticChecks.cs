@@ -105,7 +105,27 @@ namespace YinYang
                             Type(child, "b ");
                             Checks.Assert(Remains(child, "phrase-typing"), "ambiguous single-letter token left alone");
                             Type(child, "ltkf ");
-                            WaitFor(child, "phrase-corrected", 3400, "automatic multiword context in contenteditable");
+                            if (!Wait(() => Is(child, "phrase-corrected"), 3400))
+                            {
+                                var target = new Target();
+                                if (target.Valid() && target.ProcessId == child.Id)
+                                {
+                                    var api = AccessibleText.Client();
+                                    var field = api.GetFocusedElement();
+                                    var pattern = field.GetCurrentPattern(AccessibleText.TextPatternId) as NativeUIA.IUIAutomationTextPattern;
+                                    var sel = pattern == null ? null : AccessibleText.Selection(pattern);
+                                    if (sel != null)
+                                    {
+                                        var range = sel.Clone();
+                                        range.MoveEndpointByUnit((NativeUIA.TextPatternRangeEndpoint)0, (NativeUIA.TextUnit)0, -50);
+                                        string original = range.GetText(100);
+                                        Console.WriteLine("Phrase fixture state length={0}, end={1}, sameSeed={2}, plan={3}",
+                                            original.Length, original.Length == 0 ? 0 : (int)original[original.Length - 1],
+                                            original.Replace('\u00A0', ' ') == "b ltkf ", Converter.Plan(original, false, automatic: true) != null);
+                                    }
+                                }
+                            }
+                            Checks.Assert(Is(child, "phrase-corrected"), "automatic multiword context in contenteditable");
                             Next(child, "protected");
                             Type(child, "ghbdtn ");
                             Checks.Assert(Remains(child, "protected-unchanged"), "password skipped in automatic mode");

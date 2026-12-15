@@ -10,6 +10,7 @@ namespace YinYang
         private byte[] prior;
         private DateTime time;
         internal const int Length = 125;
+        internal static bool IsSpace(char c) { return c == ' ' || c == '\u00A0'; }
 
         private static byte[] NewSalt()
         {
@@ -35,7 +36,7 @@ namespace YinYang
         internal bool Observe(string context)
         {
             if (String.IsNullOrEmpty(context)) { Reset(); return false; }
-            if (context[context.Length - 1] == ' ')
+            if (IsSpace(context[context.Length - 1]))
             {
                 byte[] candidate = LastToken(context, true);
                 bool same = prior != null && candidate != null && (DateTime.UtcNow - time).TotalSeconds <= 5 && Equal(prior, candidate);

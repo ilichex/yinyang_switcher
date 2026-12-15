@@ -242,7 +242,7 @@ namespace YinYang
             Lang layout = Lang.None, Func<string, Decision> learned = null, bool automatic = false)
         {
             if (String.IsNullOrWhiteSpace(text) || text.Length > Limit || text.IndexOf('\0') >= 0 ||
-                automatic && (selected || !text.EndsWith(" ", StringComparison.Ordinal))) return null;
+                automatic && (selected || !Boundary.IsSpace(text[text.Length - 1]))) return null;
             int offset = 0;
             if (!selected)
             {

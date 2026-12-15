@@ -15,7 +15,7 @@ let step = 0;
 const expected = {"space":"привет ", "phrase":"и дела "};
 function show() {
   const box = fields[step], id = box.id;
-  const text = box.tagName === "DIV" ? box.textContent : box.value;
+  const text = box.tagName === "DIV" ? box.textContent.replace(/\u00a0/g," ") : box.value;
   // Никогда не записываем даже синтетический пароль в заголовок.
   const status = text === "" ? "ready" : text === expected[id] ? "corrected" :
     text === "ghbdtn " ? "unchanged" : "typing";

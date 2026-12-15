@@ -28,6 +28,9 @@ jobs:
       - name: Edge absent from allowlist
         if: success() || failure()
         run: ./build/windows/Checks.exe unlisted "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+      - name: Native editor automatic correction and two presses
+        if: success() || failure()
+        run: ./build/windows/Checks.exe native-auto
       - name: Real settings UI and saved hotkeys
         if: success() || failure()
         run: ./build/windows/Checks.exe settings

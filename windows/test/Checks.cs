@@ -70,6 +70,13 @@ namespace YinYang
             pref.ToggleAuto = pref.Correct;
             Assert(!pref.Validate(), "no duplicate bindings");
             StateFiles();
+            using (var paused = new Automatic(new Lessons()))
+            {
+                paused.SetPause(TimeSpan.FromMinutes(10));
+                Assert(paused.Paused, "scoped monitor pause");
+                paused.SetPause(TimeSpan.Zero);
+                Assert(!paused.Paused, "scoped monitor resume");
+            }
             var boundary = new Boundary();
             Assert(!boundary.Observe("ghbdtn "), "ignore one-step paste with space");
             Assert(!boundary.Observe("ghbdtn") && boundary.Observe("ghbdtn "), "observe same token ending in one space");
@@ -148,14 +155,15 @@ namespace YinYang
             finally { Directory.Delete(temp, true); }
         }
 
-        private static async Task<Outcome> Apply(TextBoxBase box, Reversal previous = null, Reversal output = null)
+        private static async Task<Outcome> Apply(TextBoxBase box, Reversal previous = null, Reversal output = null,
+            Preferences prefs = null, Lessons lessons = null)
         {
             box.FindForm().Activate();
             box.Focus();
             await Task.Delay(150);
             var target = new Target();
             Assert(target.Focus == box.Handle && target.Valid(), "fixture focus");
-            Outcome result = await Task.Run(() => Correction.Run(target, false, previous, output));
+            Outcome result = await Task.Run(() => Correction.Run(target, false, previous, output, prefs, lessons));
             await Task.Delay(180);
             Console.WriteLine("UI result: " + result);
             return result;
@@ -202,6 +210,31 @@ namespace YinYang
                         box.Text == "ghbdtn" && other.Text == "", "moved focus");
                     rich.Text = "До ghbdtn после"; rich.Select(3, 6);
                     Assert(await Apply(rich) == Outcome.Changed && rich.Text == "До привет после", "rich editor");
+                    string own = new Target().Path;
+                    var blocked = new Preferences { Excluded = new[] { own } };
+                    Assert(blocked.Validate() && await Apply(rich, prefs: blocked) == Outcome.Protected,
+                        "user exclusion blocks manual correction");
+                    string folder = Path.Combine(Path.GetTempPath(), "yy-learning-fixture-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(folder);
+                    try
+                    {
+                        var learning = new Lessons(Path.Combine(folder, "rules.dat"));
+                        var lp = new Preferences { Learn = true };
+                        for (int i = 0; i < 2; i++)
+                        {
+                            box.Text = "ghbdtn"; box.SelectAll();
+                            Assert(await Apply(box, prefs: lp, lessons: learning) == Outcome.Changed && box.Text == "привет",
+                                "explicit correction is eligible for dictionary");
+                        }
+                        Assert(learning.Find(own, "ghbdtn") == Decision.Ru, "only correct target learns rule");
+                        box.Text = "ghbdtn rfr ltkf"; box.SelectAll();
+                        var saved = new Reversal();
+                        Assert(await Apply(box, output: saved) == Outcome.Changed && box.Text == "привет как дела", "remember first field");
+                        other.Text = "привет как дела"; other.Select(other.TextLength, 0);
+                        Assert(await Apply(other, saved) == Outcome.Changed && other.Text == "привет как ltkf" &&
+                            box.Text == "привет как дела", "undo never reused for similar text in other control");
+                    }
+                    finally { Directory.Delete(folder, true); }
                     code = 0;
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
@@ -218,6 +251,8 @@ namespace YinYang
             {
                 if (args.Length != 0 && args[0] == "desktop") return Desktop();
                 if (args.Length != 0 && args[0] == "settings") return SettingsChecks.Run();
+                if (args.Length != 0 && args[0] == "native-auto") return NativeChecks.Run();
+                if (args.Length != 0 && args[0] == "witness") return NativeChecks.Witness();
                 if (args.Length != 0 && args[0] == "browser") return Browser.Run(args[1]);
                 if (args.Length != 0 && args[0] == "auto") return AutomaticChecks.Run(args[1], true);
                 if (args.Length != 0 && args[0] == "unlisted") return AutomaticChecks.Run(args[1], false);
