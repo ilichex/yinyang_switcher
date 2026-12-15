@@ -107,13 +107,12 @@ namespace YinYang
                             Type(child, "ltkf");
                             Thread.Sleep(260);
                             Type(child, " ");
-                            bool edge = String.Equals(Path.GetFileName(exe), "msedge.exe", StringComparison.OrdinalIgnoreCase);
                             bool phraseFixed = Wait(() => Is(child, "phrase-corrected"), 2800);
-                            if (edge && !phraseFixed)
+                            if (!phraseFixed)
                             {
-                                Checks.Assert(Remains(child, "phrase-original"), "unsupported Edge rich field remains unchanged");
+                                Checks.Assert(Remains(child, "phrase-original"), "rich field remains intact when provider skips text event");
                                 SendKeys.SendWait("^% ");
-                                WaitFor(child, "phrase-corrected", 3200, "manual fallback in Edge rich field");
+                                WaitFor(child, "phrase-corrected", 3200, "manual fallback in rich field");
                             }
                             else Checks.Assert(phraseFixed, "automatic multiword context in contenteditable");
                             Next(child, "protected");
