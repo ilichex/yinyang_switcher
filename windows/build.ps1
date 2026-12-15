@@ -17,9 +17,15 @@ $words = foreach ($group in 'ru','en','code') {
 }
 [System.IO.File]::WriteAllLines((Join-Path $PWD "$out/words.txt"), [string[]]$words, [Text.Encoding]::UTF8)
 
+# Embed the OS UI Automation type library. No COM wrapper DLL to distribute.
+$tlbimp = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\TlbImp.exe'
+if (!(Test-Path $tlbimp)) { $tlbimp = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\TlbImp.exe' }
+if (!(Test-Path $tlbimp)) { throw 'Install Windows SDK .NET Framework 4.8 Tools to build from source.' }
+& $tlbimp "$env:WINDIR\System32\UIAutomationCore.dll" "/out:$out/NativeUIA.dll" /namespace:NativeUIA /silent
+if ($LASTEXITCODE) { throw 'UI Automation type library import failed' }
 $common = @('/nologo', '/optimize+', '/warnaserror+', '/codepage:65001', '/platform:anycpu',
     '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
-    "/r:$fx\WPF\UIAutomationClient.dll", "/r:$fx\WPF\UIAutomationTypes.dll", "/r:$fx\WPF\WindowsBase.dll",
+    "/link:$out/NativeUIA.dll",
     "/resource:$out/words.txt,Words")
 $source = @(Get-ChildItem 'windows/src/*.cs' | ForEach-Object { $_.FullName })
 $test = @(Get-ChildItem 'windows/test/*.cs' | ForEach-Object { $_.FullName })

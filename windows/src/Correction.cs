@@ -2,8 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Windows.Automation;
-using System.Windows.Automation.Text;
+using NativeUIA;
 
 namespace YinYang
 {
@@ -123,62 +122,71 @@ namespace YinYang
     // Нет подтверждения, что поле открыто для редактирования — ничего не посылаем.
     internal static class AccessibleText
     {
-        private static bool Editable(AutomationElement element)
+        private const int ControlEdit = 50004, ControlDocument = 50030;
+        private const int TextPatternId = 10014, ValuePatternId = 10002;
+        private const int Secret = 30019, ReadOnly = 40015;
+        private const TextPatternRangeEndpoint Start = (TextPatternRangeEndpoint)0;
+        private const TextPatternRangeEndpoint End = (TextPatternRangeEndpoint)1;
+        private const TextUnit Character = (TextUnit)0;
+
+        internal static IUIAutomation Client()
         {
-            if (element == null || !element.Current.IsEnabled || !element.Current.HasKeyboardFocus) return false;
-            ControlType type = element.Current.ControlType;
-            if (type != ControlType.Edit && type != ControlType.Document) return false;
-            object secret = element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true);
+            var clsid = new Guid("E22AD333-B25F-460C-83D0-0581107395C9");
+            return (IUIAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
+        }
+
+        internal static bool Editable(IUIAutomationElement element)
+        {
+            if (element == null || element.CurrentIsEnabled == 0 || element.CurrentHasKeyboardFocus == 0) return false;
+            if (element.CurrentControlType != ControlEdit && element.CurrentControlType != ControlDocument) return false;
+            object secret = element.GetCurrentPropertyValueEx(Secret, 1);
             return secret is bool && !(bool)secret;
         }
 
-        private static bool Readable(TextPatternRange range, AutomationElement field)
+        private static bool Readable(IUIAutomationTextRange range, IUIAutomationElement field)
         {
-            object readOnly = range.GetAttributeValue(TextPattern.IsReadOnlyAttribute);
+            object readOnly = range.GetAttributeValue(ReadOnly);
             if (readOnly is bool && (bool)readOnly) return false;
-            object value;
-            if (field.TryGetCurrentPattern(ValuePattern.Pattern, out value))
-                return !((ValuePattern)value).Current.IsReadOnly;
+            var value = field.GetCurrentPattern(ValuePatternId) as IUIAutomationValuePattern;
+            if (value != null) return value.CurrentIsReadOnly == 0;
             return readOnly is bool && !(bool)readOnly;
         }
 
-        private static TextPatternRange Selection(TextPattern pattern)
+        private static IUIAutomationTextRange Selection(IUIAutomationTextPattern pattern)
         {
             var ranges = pattern.GetSelection();
-            return ranges != null && ranges.Length == 1 ? ranges[0] : null;
+            return ranges != null && ranges.Length == 1 ? ranges.GetElement(0) : null;
         }
 
-        private static bool SameField(AutomationElement field, Target target)
+        private static bool SameField(IUIAutomation client, IUIAutomationElement field, Target target)
         {
             if (!target.Valid()) return false;
-            var now = AutomationElement.FocusedElement;
-            return Editable(now) && Automation.Compare(field, now);
+            var now = client.GetFocusedElement();
+            return Editable(now) && client.CompareElements(field, now) != 0;
         }
 
-        private static bool SameRange(TextPatternRange a, TextPatternRange b)
+        private static bool SameRange(IUIAutomationTextRange a, IUIAutomationTextRange b)
         {
-            if (a == null || b == null) return false;
-            return a.CompareEndpoints(TextPatternRangeEndpoint.Start, b, TextPatternRangeEndpoint.Start) == 0 &&
-                   a.CompareEndpoints(TextPatternRangeEndpoint.End, b, TextPatternRangeEndpoint.End) == 0;
+            return a != null && b != null && a.CompareEndpoints(Start, b, Start) == 0 &&
+                a.CompareEndpoints(End, b, End) == 0;
         }
 
         internal static Outcome Correct(Target target, Func<string, Lang, bool> spell, out Lang next)
         {
             next = Lang.None;
-            var field = AutomationElement.FocusedElement;
+            var client = Client();
+            var field = client.GetFocusedElement();
             if (!Editable(field)) return Outcome.Protected;
-            object raw;
-            if (!field.TryGetCurrentPattern(TextPattern.Pattern, out raw)) return Outcome.Unsupported;
-            var pattern = (TextPattern)raw;
+            var pattern = field.GetCurrentPattern(TextPatternId) as IUIAutomationTextPattern;
+            if (pattern == null) return Outcome.Unsupported;
             var initial = Selection(pattern);
             if (initial == null) return Outcome.Unsupported;
-            if (!Readable(initial, field) || !SameField(field, target)) return Outcome.Protected;
-            bool selected = initial.CompareEndpoints(TextPatternRangeEndpoint.Start, initial, TextPatternRangeEndpoint.End) != 0;
-            var range = selected ? initial : Selection(pattern);
-            if (range == null) return Outcome.Unsupported;
-            if (!selected)
-                range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Converter.Context);
+            if (!Readable(initial, field) || !SameField(client, field, target)) return Outcome.Protected;
+            bool selected = initial.CompareEndpoints(Start, initial, End) != 0;
+            var range = selected ? initial : initial.Clone();
+            if (!selected) range.MoveEndpointByUnit(Start, Character, -Converter.Context);
             string original = range.GetText(Converter.Limit + 1);
+            if (original == null) return Outcome.Unchanged;
             if (original.Length > Converter.Limit) return Outcome.TooLong;
             var plan = Converter.Plan(original, selected, spell);
             if (plan == null) return Outcome.Unchanged;
@@ -189,20 +197,19 @@ namespace YinYang
                 int tail = original.Length - plan.Start - plan.Original.Length;
                 // Браузер может считать один символ emoji как один UIA-символ, а .NET — как два.
                 // Двигаемся от конца и обязательно перепроверяем фактический текст.
-                range = Selection(pattern);
-                if (range == null) return Outcome.Unsupported;
-                range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -tail - plan.Original.Length);
-                if (tail > 0) range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, -tail);
+                range = initial.Clone();
+                range.MoveEndpointByUnit(Start, Character, -tail - plan.Original.Length);
+                if (tail > 0) range.MoveEndpointByUnit(End, Character, -tail);
             }
-            if (!SameField(field, target) || !SameRange(initial, Selection(pattern)) ||
+            if (!SameField(client, field, target) || !SameRange(initial, Selection(pattern)) ||
                 range.GetText(Converter.Limit + 1) != plan.Original || !Readable(range, field)) return Outcome.FocusMoved;
             if (!selected) range.Select();
             for (int i = 0; i < 10; i++)
             {
-                if (!SameField(field, target)) return Outcome.FocusMoved;
+                if (!SameField(client, field, target)) return Outcome.FocusMoved;
                 var check = Selection(pattern);
                 if (SameRange(check, range) && check.GetText(Converter.Limit + 1) == plan.Original &&
-                    Readable(check, field) && SameField(field, target))
+                    Readable(check, field) && SameField(client, field, target))
                 {
                     if (!Native.ReplaceByInput(target, plan.Replacement)) return Outcome.InputFailed;
                     next = plan.Language;

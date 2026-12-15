@@ -4,8 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Windows.Automation;
-using System.Windows.Automation.Text;
+using NativeUIA;
 
 namespace YinYang
 {
@@ -25,29 +24,11 @@ namespace YinYang
         // Диагностика только принадлежностей тестового поля. Без значения текста.
         private static void Inspect()
         {
-            var e = AutomationElement.FocusedElement;
+            var client = AccessibleText.Client();
+            var e = client.GetFocusedElement();
             if (e == null) { Console.WriteLine("No focused element"); return; }
-            object secret = e.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true);
-            Console.WriteLine("type={0}, focus={1}, password={2}, hwnd={3}",
-                e.Current.ControlType.ProgrammaticName, e.Current.HasKeyboardFocus,
-                secret is bool ? secret.ToString() : "unset", Native.ClassName(new Target().Focus));
-            object p;
-            if (secret is bool && !(bool)secret && e.TryGetCurrentPattern(TextPattern.Pattern, out p))
-            {
-                var selection = ((TextPattern)p).GetSelection();
-                if (selection != null && selection.Length == 1)
-                {
-                    object readOnly = selection[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute);
-                    Console.WriteLine("selection=1, readOnly={0}, provider={1}", readOnly is bool ? readOnly.ToString() : "unset",
-                        e.Current.FrameworkId);
-                    try
-                    {
-                        Console.WriteLine("selection length: " + selection[0].GetText(100).Length);
-                        Console.WriteLine("document length: " + ((TextPattern)p).DocumentRange.GetText(100).Length);
-                    }
-                    catch (Exception ex) { Console.WriteLine("Provider diagnostic: " + ex.GetType().Name); }
-                }
-            }
+            Console.WriteLine("type={0}, focus={1}, allowed={2}, hwnd={3}", e.CurrentControlType,
+                e.CurrentHasKeyboardFocus, AccessibleText.Editable(e), Native.ClassName(new Target().Focus));
         }
 
         private static void Check(string chrome, string id)
