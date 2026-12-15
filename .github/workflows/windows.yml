@@ -16,6 +16,7 @@ jobs:
       - name: Build and verify converter
         run: ./windows/build.ps1
       - name: Win32 edits and undo
+        if: success() || failure()
         run: ./build/windows/Checks.exe desktop
       - name: Chrome inputs, textareas and editable mail
         if: success() || failure()

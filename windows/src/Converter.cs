@@ -39,7 +39,7 @@ namespace YinYang
                 Add(english, reader.ReadLine());
                 Add(english, reader.ReadLine());
             }
-            Add(russian, "тест тесты кино мир письмо почта доброе утро вечер всем здравствуйте приветствую добрый приветик новый текст русский раскладка пример проверка встреча встречу отправил документ браузер договорились связь почту ответ спасибо пожалуйста здравствуй созвон сегодня дом кот ёлка люблю ждём будем почему вопрос обещаю файл пароль сайт");
+            Add(russian, "тест тесты кино мир клуб письмо почта доброе утро вечер всем здравствуйте приветствую добрый приветик новый текст русский раскладка пример проверка встреча встречу отправил документ браузер договорились связь почту ответ спасибо пожалуйста здравствуй созвон сегодня дом кот ёлка люблю ждём будем почему вопрос обещаю файл пароль сайт");
             Add(english, "world windows test tests testing mail example message email russian english meeting morning evening friend dear yes language keyboard layout welcome address today tomorrow browser text document file project password team thanks");
         }
 
@@ -142,7 +142,7 @@ namespace YinYang
             if (keep > 0) t.Result = from;
             if (change == 0)
             {
-                // «ghbdtn,» → «привет,», но «rk.,» → «клуб».
+                // «ghbdtn,» → «привет,», но «rke,» → «клуб».
                 for (int n = 1; n <= 3 && body.Length > n; n++)
                 {
                     if (Char.IsLetterOrDigit(body[body.Length - n])) break;

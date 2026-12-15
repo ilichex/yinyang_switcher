@@ -25,7 +25,7 @@ $source = @(Get-ChildItem 'windows/src/*.cs' | ForEach-Object { $_.FullName })
 $test = @(Get-ChildItem 'windows/test/*.cs' | ForEach-Object { $_.FullName })
 & $csc @common /target:winexe /win32manifest:windows/app.manifest /win32icon:windows/YinYang.ico "/out:$out/YinYang.exe" @source
 if ($LASTEXITCODE) { throw "Build failed: $LASTEXITCODE" }
-& $csc @common /target:exe /main:YinYang.Checks "/out:$out/Checks.exe" @source @test
+& $csc @common /target:exe /define:YY_TEST /main:YinYang.Checks "/out:$out/Checks.exe" @source @test
 if ($LASTEXITCODE) { throw "Test compilation failed: $LASTEXITCODE" }
 
 & "$out/Checks.exe"

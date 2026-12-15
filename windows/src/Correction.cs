@@ -33,7 +33,15 @@ namespace YinYang
             }
             // Окно закрылось, приложение не отвечает или отказало в доступе.
             // Не пытаемся обращаться по другому каналу после ошибки.
+            #if YY_TEST
+            catch (Exception ex)
+            {
+                Console.WriteLine("Isolated diagnostic: " + ex.GetType().Name + Environment.NewLine + ex.StackTrace);
+                return Outcome.Unsupported;
+            }
+#else
             catch (Exception) { return Outcome.Unsupported; }
+#endif
         }
     }
 

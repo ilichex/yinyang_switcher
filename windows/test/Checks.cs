@@ -38,7 +38,7 @@ namespace YinYang
             Convert("(руддщ)", "(hello)", "round");
             Convert("\u0060krf", "ёлка", "windows yo");
             Convert("тестж", "тест;", "semicolon");
-            Convert("rk.,", "клуб", "letter keys on punctuation");
+            Convert("rke,", "клуб", "letter keys on punctuation");
             Convert("вопрос   ghbdtn \t rfr\r\nltkf", "вопрос   привет \t как\r\nдела", "spacing");
             Convert("ghbdtn 🙂", "привет 🙂", "emoji");
             Convert("hello", "руддщ", "explicit inverse");
