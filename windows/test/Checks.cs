@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using System.IO;
 using System.Windows.Forms;
 
 namespace YinYang
@@ -68,6 +69,7 @@ namespace YinYang
                 Binding.Make(0x72, 0, 3).Allowed(), "configurable Windows bindings");
             pref.ToggleAuto = pref.Correct;
             Assert(!pref.Validate(), "no duplicate bindings");
+            StateFiles();
             var boundary = new Boundary();
             Assert(!boundary.Observe("ghbdtn "), "ignore one-step paste with space");
             Assert(!boundary.Observe("ghbdtn") && boundary.Observe("ghbdtn "), "observe same token ending in one space");
@@ -86,6 +88,64 @@ namespace YinYang
                 Console.WriteLine("Optional system dictionaries: EN={0}, RU={1}", en, ru);
                 Assert(Converter.Plan("ghbdtn", true, spelling.Known).Replacement == "привет", "system spelling path");
             }
+        }
+
+        private static void StateFiles()
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "yy-state-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                string appOne = @"C:\Demo\writer.exe", appTwo = @"C:\Demo\mail.exe";
+                var settings = new Settings(Path.Combine(temp, "settings.json"));
+                File.WriteAllText(Path.Combine(temp, "preferences.txt"), "2\r\n0\r\n");
+                bool first, invalid;
+                var p = settings.Load(out first, out invalid);
+                Assert(!first && !invalid && p.Correct.Key == 0x78 && !p.FollowLayout, "preserve v0.1 settings");
+                p.Correct = Binding.Make(0x74, 0, 3);
+                p.Auto = true; p.AutoApps = new[] { appOne };
+                p.Learn = true;
+                settings.Save(p);
+                var actual = settings.Load(out first, out invalid);
+                Assert(!first && !invalid && actual.Correct.Count == 3 && actual.Correct.Key == 0x74 &&
+                    actual.Learn && actual.AllowsAuto(appOne) && !actual.AllowsAuto(appTwo), "settings survive reload");
+                string exported = Path.Combine(temp, "shared.json");
+                Settings.Export(exported, actual);
+                Assert(!Settings.ImportWindows(exported).Auto, "import cannot activate monitoring");
+                string mac = Path.Combine(temp, "mac.plist"), summary;
+                File.WriteAllText(mac, "<?xml version='1.0'?><!DOCTYPE plist SYSTEM 'https://unused.invalid/never'>" +
+                    "<plist><dict><key>hotkeyKeys</key><array><integer>97</integer></array>" +
+                    "<key>hotkeyCount</key><integer>2</integer><key>toggleOff</key><true/>" +
+                    "<key>disabledApps</key><array><string>com.google.Chrome</string></array></dict></plist>");
+                var imported = Settings.ImportMac(mac, actual, out summary);
+                Assert(imported.Correct.Id == 0x76 && imported.Correct.Count == 2 && !imported.Auto &&
+                    imported.ToggleAuto.Key == 0 && imported.Excluded.Length == 0 && summary.Contains("1"),
+                    "bounded MAC plist mapping");
+                string dict = Path.Combine(temp, "words.dat");
+                var original = new Lessons(dict);
+                var rule = Lessons.Candidate("ghbdtn", "привет");
+                Assert(rule != null && Lessons.Candidate("id42", "шв42") == null &&
+                    Lessons.Candidate("hello there", "руддщ еруку") == null, "learn only single manually corrected word");
+                original.Vote(appOne, rule);
+                Assert(original.Find(appOne, rule.Key) == Decision.Unknown, "one vote not learned");
+                original.Vote(appOne, rule);
+                var reload = new Lessons(dict);
+                Assert(reload.Find(appOne, rule.Key) == Decision.Ru && reload.Find(appTwo, rule.Key) == Decision.Unknown &&
+                    reload.List().Count == 1, "encrypted application-scoped rules");
+                reload.Vote(appOne, rule.Opposite()); reload.Vote(appOne, rule.Opposite());
+                Assert(reload.Find(appOne, rule.Key) == Decision.Leave, "conflicting votes do not autocorrect");
+                reload.Remove(appOne, rule.Key);
+                Assert(reload.List().Count == 0 && reload.Find(appOne, rule.Key) == Decision.Unknown, "forget word");
+                reload.Clear();
+                Assert(!File.Exists(dict), "clear dictionary");
+                Assert(Updates.Find("[{\"tag_name\":\"v99.1.0\",\"draft\":false,\"prerelease\":false}," +
+                    "{\"tag_name\":\"windows-v1.2.3\",\"draft\":false,\"prerelease\":false}," +
+                    "{\"tag_name\":\"windows-v2.0.0\",\"draft\":false,\"prerelease\":true}]") ==
+                    new Version(1, 2, 3), "stable windows updates only");
+                Assert(Settings.Command(@"C:\My Tools\YinYang.exe") == "\"C:\\My Tools\\YinYang.exe\" --tray",
+                    "safe quoted startup command");
+            }
+            finally { Directory.Delete(temp, true); }
         }
 
         private static async Task<Outcome> Apply(TextBoxBase box, Reversal previous = null, Reversal output = null)

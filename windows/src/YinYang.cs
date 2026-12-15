@@ -1,152 +1,212 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("YinYang для Windows")]
 [assembly: AssemblyProduct("YinYang")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace YinYang
 {
-    internal sealed class HotkeyWindow : NativeWindow, IDisposable
-    {
-        private int current;
-        public Action Pressed;
-        public HotkeyWindow()
-        {
-            CreateHandle(new CreateParams { Caption = "YinYang", Parent = new IntPtr(-3) });
-        }
-
-        public bool Bind(int id, Keys key)
-        {
-            if (id == current) return true;
-            if (!Native.RegisterHotKey(Handle, id, 0x4000 | 1 | 2, (uint)key)) return false;
-            if (current != 0) Native.UnregisterHotKey(Handle, current);
-            current = id;
-            return true;
-        }
-
-        protected override void WndProc(ref Message message)
-        {
-            if (message.Msg == 0x312 && message.WParam.ToInt32() == current)
-            {
-                if (Pressed != null) Pressed();
-                return;
-            }
-            base.WndProc(ref message);
-        }
-
-        public void Dispose()
-        {
-            if (current != 0) Native.UnregisterHotKey(Handle, current);
-            DestroyHandle();
-        }
-    }
-
     internal sealed class Tray : ApplicationContext
     {
+        internal static readonly Version Version = new Version(0, 2, 0);
         private readonly HotkeyWindow window = new HotkeyWindow();
         private readonly Control ui = new Control();
         private readonly NotifyIcon icon = new NotifyIcon();
-        private readonly ToolStripMenuItem[] items = new ToolStripMenuItem[3];
-        private readonly Keys[] keys = { Keys.Space, Keys.F8, Keys.F9 };
-        private readonly string[] labels = { "Ctrl + Alt + Пробел", "Ctrl + Alt + F8", "Ctrl + Alt + F9" };
-        private readonly string location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "YinYang", "preferences.txt");
-        private readonly ToolStripMenuItem follow = new ToolStripMenuItem("Переключать раскладку после исправления");
-        private int active = -1;
-        private bool busy;
-        private Reversal previous;
+        private readonly Settings settings = new Settings();
+        internal readonly Lessons Lessons = new Lessons();
+        private readonly Automatic observer;
+        private readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 260 };
         private readonly System.Windows.Forms.Timer expiry = new System.Windows.Forms.Timer { Interval = Reversal.Lifetime };
+        private Preferences prefs;
+        private readonly Icon brand;
+        private bool hotkeyReady, busy, closing, checking, updateOpen;
+        private Reversal previous;
         private Form panel;
+        private PreferencesForm options;
         private Label guide;
+        private readonly ToolStripMenuItem automatic = new ToolStripMenuItem("Автоисправление");
+        private readonly ToolStripMenuItem pause = new ToolStripMenuItem("Приостановить на 10 минут");
+        private readonly ToolStripMenuItem exclude = new ToolStripMenuItem("Не исправлять в текущем приложении");
+        private readonly ToolStripMenuItem update = new ToolStripMenuItem("Проверить обновления");
+        private string outside;
+        private int ownPid;
+        private Version available;
+        private DateTime nextCheck = DateTime.UtcNow.AddSeconds(35);
+        private bool lastPaused;
 
-        internal Tray()
+        internal Tray(bool trayOnly)
         {
             var handle = ui.Handle;
-            icon.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            icon.ContextMenuStrip = new ContextMenuStrip();
-            var menu = icon.ContextMenuStrip.Items;
-            menu.Add("Открыть YinYang", null, (s, e) => Open());
-            var bindings = new ToolStripMenuItem("Сочетание клавиш");
-            for (int i = 0; i < items.Length; i++)
-            {
-                int index = i;
-                items[i] = new ToolStripMenuItem(labels[i], null, (s, e) =>
-                {
-                    if (Bind(index)) Save();
-                    else Notify("Сочетание занято. Выбери другое в меню значка.");
-                });
-                bindings.DropDownItems.Add(items[i]);
-            }
-            menu.Add(bindings);
-            follow.Checked = true;
-            follow.CheckOnClick = true;
-            follow.Click += (s, e) => Save();
-            menu.Add(follow);
-            menu.Add(new ToolStripSeparator());
-            menu.Add("Выйти", null, (s, e) => ExitThread());
-            icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Open(); };
-            icon.BalloonTipClicked += (s, e) => Open();
-            icon.Text = "YinYang";
-            icon.Visible = true;
-            window.Pressed = Start;
+            using (var proc = Process.GetCurrentProcess()) ownPid = proc.Id;
+            brand = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+            icon.Icon = brand;
+            observer = new Automatic(Lessons);
+            observer.DidReplace = reversal => Back(() => { if (!busy) Remember(reversal); });
             expiry.Tick += (s, e) => { expiry.Stop(); previous = null; };
-            bool first = true;
-            int preferred = 0;
-            try
+            window.Triggered = Dispatch;
+            bool first, invalid;
+            prefs = settings.Load(out first, out invalid);
+            string error;
+            hotkeyReady = window.Bind(prefs, out error);
+            if (!hotkeyReady)
             {
-                var lines = File.ReadAllLines(location);
-                int number;
-                if (lines.Length == 2 && Int32.TryParse(lines[0], out number) && number >= 0 && number < keys.Length)
+                // Мы не уничтожаем сохранённое сочетание из-за чужого временного захвата.
+                var fallback = Settings.Copy(prefs);
+                fallback.ToggleAuto = Binding.Make(0, 0);
+                fallback.LayoutKey = Binding.Make(0, 0);
+                foreach (int key in new[] { prefs.Correct.Key, 0x20, 0x77, 0x78 })
                 {
-                    preferred = number;
-                    follow.Checked = lines[1] == "1";
-                    first = false;
+                    fallback.Correct = key == prefs.Correct.Key ? prefs.Correct : Binding.Make(key);
+                    if (window.Bind(fallback, out error)) { prefs = fallback; hotkeyReady = true; break; }
                 }
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            if (!Bind(preferred))
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Открыть YinYang", null, (s, e) => Open());
+            menu.Items.Add("Настройки…", null, (s, e) => OpenSettings());
+            menu.Items.Add(new ToolStripSeparator());
+            automatic.Click += (s, e) => Toggle();
+            menu.Items.Add(automatic);
+            pause.Click += (s, e) =>
             {
-                for (int i = 0; i < keys.Length && active < 0; i++) Bind(i);
-                first = true;
-            }
-            if (first) { Save(); Open(); }
-            else Notify("Выдели текст или поставь курсор после слова. Нажми " + labels[active] + ".");
+                observer.SetPause(observer.Paused ? TimeSpan.Zero : TimeSpan.FromMinutes(10));
+                UpdateStatus();
+            };
+            menu.Items.Add(pause);
+            exclude.Click += (s, e) => ToggleExclude();
+            menu.Items.Add(exclude);
+            menu.Items.Add(new ToolStripSeparator());
+            update.Click += (s, e) =>
+            {
+                if (available != null) OpenUpdate();
+                else CheckUpdates(true);
+            };
+            menu.Items.Add(update);
+            menu.Items.Add("Выйти", null, (s, e) => ExitThread());
+            menu.Opening += (s, e) => UpdateStatus();
+            icon.ContextMenuStrip = menu;
+            icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Open(); };
+            icon.BalloonTipClicked += (s, e) => { if (updateOpen && available != null) OpenUpdate(); else Open(); };
+            icon.Visible = true;
+            observer.Configure(prefs);
+            UpdateStatus();
+            tick.Tick += (s, e) => Tick();
+            tick.Start();
+            if (first && !trayOnly) Open();
+            if (invalid) Notify("Настройки не прочитались. Работаю с безопасными значениями, файл не изменён.");
+            else if (!hotkeyReady) Notify("Не удалось назначить горячую клавишу. Открой настройки.");
         }
 
-        private bool Bind(int index)
+        private void Tick()
         {
-            if (!window.Bind(index + 1, keys[index])) return false;
-            active = index;
-            for (int n = 0; n < items.Length; n++) items[n].Checked = n == index;
-            icon.Text = "YinYang  ·  " + labels[index];
-            UpdateGuide();
+            var active = new Target();
+            if (active.SameWindow() && active.ProcessId != ownPid)
+            {
+                string path = active.Path;
+                if (path != null && !String.Equals(outside, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    outside = path;
+                    if (options != null && !options.IsDisposed) options.UpdateCurrent();
+                }
+            }
+            observer.MaintainNative();
+            if (lastPaused != observer.Paused) UpdateStatus();
+            if (prefs.UpdateNotices && DateTime.UtcNow >= nextCheck && !checking) CheckUpdates(false);
+        }
+
+        internal string LastApplication { get { return outside; } }
+
+        internal Preferences Snapshot() { return Settings.Copy(prefs); }
+
+        internal bool Apply(Preferences p, out string error)
+        {
+            observer.Interrupt();
+            if (!window.Bind(p, out error)) return false;
+            try { settings.Save(p); }
+            catch (Exception)
+            {
+                string oldError;
+                hotkeyReady = window.Bind(prefs, out oldError);
+                error = "Не удалось записать настройки. Проверь доступ к папке пользователя.";
+                return false;
+            }
+            hotkeyReady = true;
+            prefs = Settings.Copy(p);
+            previous = null;
+            expiry.Stop();
+            observer.Configure(prefs);
+            UpdateStatus();
             return true;
         }
 
-        private void Save()
+        private void Toggle()
         {
-            if (active < 0) return;
-            try
+            if (observer.Paused)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(location));
-                File.WriteAllLines(location, new[] { active.ToString(), follow.Checked ? "1" : "0" });
+                observer.SetPause(TimeSpan.Zero);
+                UpdateStatus();
+                Notify("Автоисправление возобновлено.");
+                return;
             }
-            catch (IOException) { Notify("Не удалось сохранить настройки."); }
-            catch (UnauthorizedAccessException) { Notify("Нет прав на сохранение настроек."); }
+            if (!prefs.Auto && prefs.AutoApps.Length == 0)
+            {
+                OpenSettings(1);
+                Notify("Сначала выбери приложения для автоисправления.");
+                return;
+            }
+            var updated = Snapshot();
+            updated.Auto = !prefs.Auto;
+            string error;
+            if (!Apply(updated, out error)) Notify(error);
+            else Notify(updated.Auto ? "Автоисправление включено для выбранных приложений." : "Автоисправление выключено. Ручная команда работает.");
         }
 
-        private void Start()
+        private void ToggleExclude()
         {
-            if (busy) return;
-            var target = new Target();
-            bool layout = follow.Checked;
+            string target = outside;
+            if (target == null) return;
+            var p = Snapshot();
+            var items = new System.Collections.Generic.HashSet<string>(p.Excluded, StringComparer.OrdinalIgnoreCase);
+            if (!items.Remove(target)) items.Add(target);
+            p.Excluded = new System.Collections.Generic.List<string>(items).ToArray();
+            string error;
+            if (!Apply(p, out error)) Notify(error);
+            if (options != null && !options.IsDisposed) options.UpdateCurrent();
+        }
+
+        private void Dispatch(Command command, Target target)
+        {
+            if (closing || busy) return;
+            if (command == Command.ToggleAuto) { Toggle(); return; }
+            if (target.ProcessId == ownPid)
+            {
+                if (converterBox != null && converterBox.Focused && command == Command.Correct)
+                    BeginInvokeOwnConversion();
+                return;
+            }
+            observer.Interrupt(1100);
+            var p = prefs;
+            if (command == Command.Layout)
+            {
+                if (!target.Allowed() || p.IsExcluded(target.Path)) return;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    if (target.Ready() && target.Allowed())
+                    {
+                        Lang current = Native.CurrentLanguage(target.Focus);
+                        Native.ChangeLayout(target.Focus, current == Lang.En ? Lang.Ru : Lang.En);
+                    }
+                });
+                return;
+            }
             expiry.Stop();
             Reversal last = previous;
             previous = null;
@@ -154,42 +214,114 @@ namespace YinYang
             busy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Outcome outcome = Correction.Run(target, layout, last, latest);
-                try
+                Outcome outcome = Correction.Run(target, p.FollowLayout, last, latest, p, Lessons);
+                Back(() =>
                 {
-                    ui.BeginInvoke((Action)delegate
+                    busy = false;
+                    switch (outcome)
                     {
-                        busy = false;
-                        switch (outcome)
-                        {
-                            case Outcome.Changed:
-                                if (latest.Length > 0) { previous = latest; expiry.Start(); }
-                                break;
-                            case Outcome.Unchanged: Notify("Нет слова для исправления. Выдели текст и повтори."); break;
-                            case Outcome.Protected: Notify("Это поле защищено или недоступно для редактирования."); break;
-                            case Outcome.FocusMoved: Notify("Изменился фокус или выделение. Повтори команду и отпусти клавиши."); break;
-                            case Outcome.TooLong: Notify("Выдели более короткий фрагмент или открой окно YinYang."); break;
-                            case Outcome.MultiLine: Notify("В этом редакторе выбери одну строку. Для абзацев открой окно YinYang."); break;
-                            case Outcome.InputFailed: Notify("Windows не приняла весь ввод. Проверь текст перед повторной попыткой."); break;
-                            default: Notify("Редактор не дал доступ к выделению. Нажми здесь и вставь текст вручную."); break;
-                        }
-                    });
-                }
-                catch (InvalidOperationException) { }
+                        case Outcome.Changed: Remember(latest); break;
+                        case Outcome.Unchanged: Notify("Нет текста для исправления. Выдели нужный фрагмент."); break;
+                        case Outcome.Protected: Notify("Это поле защищено, не редактируется или отключено для YinYang."); break;
+                        case Outcome.FocusMoved: Notify("Изменился фокус или выделение. При необходимости повтори команду."); break;
+                        case Outcome.TooLong: Notify("Выдели более короткий фрагмент или открой окно YinYang."); break;
+                        case Outcome.MultiLine: Notify("В этом редакторе выбери одну строку. Для абзацев открой окно YinYang."); break;
+                        case Outcome.InputFailed: Notify("Windows не приняла весь ввод. Проверь текст перед повторной попыткой."); break;
+                        default: Notify("Редактор не дал доступ к выделению. Нажми здесь и вставь текст вручную."); break;
+                    }
+                });
             });
         }
 
-        private void Notify(string message)
+        private void Back(Action action)
         {
+            if (closing) return;
+            try { ui.BeginInvoke((Action)delegate { if (!closing) action(); }); }
+            catch (InvalidOperationException) { }
+        }
+
+        private void Remember(Reversal reversal)
+        {
+            if (reversal.Length == 0) return;
+            previous = reversal;
+            expiry.Stop();
+            expiry.Start();
+        }
+
+        private void UpdateStatus()
+        {
+            lastPaused = observer.Paused;
+            automatic.Checked = prefs.Auto && !lastPaused;
+            automatic.Text = prefs.Auto && lastPaused ? "Автоисправление на паузе" : "Автоисправление";
+            pause.Enabled = prefs.Auto;
+            pause.Text = lastPaused ? "Возобновить автоисправление" : "Приостановить на 10 минут";
+            exclude.Enabled = outside != null;
+            exclude.Checked = prefs.IsExcluded(outside);
+            exclude.Text = outside == null ? "Не исправлять в текущем приложении" :
+                "Не исправлять в " + Path.GetFileName(outside);
+            string state = !prefs.Auto || prefs.AutoApps.Length == 0 ? "ручной режим" : lastPaused ? "на паузе" : "авто в выбранных приложениях";
+            icon.Text = "YinYang · " + state;
+            update.Text = available == null ? "Проверить обновления" : "Открыть страницу версии " + available.ToString(3);
+            if (guide != null && !guide.IsDisposed)
+                guide.Text = hotkeyReady ? "В редакторе выдели текст или поставь курсор после слова.\r\n" +
+                    prefs.Correct + " · повтори для отмены" : "Сочетание не удалось назначить. Открой настройки.";
+        }
+
+        internal void CheckUpdates(bool manual)
+        {
+            if (checking) return;
+            checking = true;
+            nextCheck = DateTime.UtcNow.AddDays(1);
+            Task.Run(() =>
+            {
+                Version found = null;
+                bool ok = false;
+                try { found = Updates.Fetch(); ok = found != null; } catch (Exception) { }
+                Back(() =>
+                {
+                    checking = false;
+                    if (ok && found > Version)
+                    {
+                        available = found;
+                        Notify("YinYang " + found.ToString(3) + " доступен. Нажми, чтобы открыть страницу релиза.", true);
+                    }
+                    else if (manual) Notify(ok ? "У тебя последняя версия YinYang для Windows." : "Не удалось проверить обновления на GitHub.");
+                    UpdateStatus();
+                });
+            });
+        }
+
+        private void OpenUpdate()
+        {
+            if (available != null) OpenUrl(Updates.Page(available));
+        }
+
+        internal static void OpenUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { }
+        }
+
+        private void Notify(string message, bool opensUpdate = false)
+        {
+            updateOpen = opensUpdate;
             icon.ShowBalloonTip(4500, "YinYang", message, ToolTipIcon.Info);
         }
 
-        private void UpdateGuide()
+        private void OpenSettings(int tab = 0)
         {
-            if (guide == null || guide.IsDisposed) return;
-            guide.Text = active < 0 ? "Клавиши заняты. Выбери сочетание через меню значка у часов."
-                : "В редакторе выдели текст или поставь курсор после слова.\r\nНажми и отпусти " +
-                    labels[active] + ". Повтори для отмены.";
+            if (options == null || options.IsDisposed) options = new PreferencesForm(this, brand);
+            options.ShowTab(tab);
+            options.Show();
+            options.Activate();
+        }
+
+        private TextBox converterBox;
+        private Button converterButton;
+
+        private void BeginInvokeOwnConversion()
+        {
+            Back(() => { if (converterBox != null && converterBox.Focused) converterButton.PerformClick(); });
         }
 
         // Для поля, не предоставляющего Windows UI Automation. Только ручная вставка.
@@ -203,36 +335,39 @@ namespace YinYang
             }
             panel = new Form
             {
-                Text = "YinYang  ·  RU ↔ EN", Icon = icon.Icon, StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(540, 365), MinimumSize = new Size(510, 390),
+                Text = "YinYang  ·  RU ↔ EN", Icon = brand, StartPosition = FormStartPosition.CenterScreen,
+                ClientSize = new Size(550, 385), MinimumSize = new Size(525, 424),
                 AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
                 Font = new Font("Segoe UI", 10), BackColor = SystemColors.Window
             };
             var intro = new Label
             {
                 Text = "Исправление раскладки", Font = new Font("Segoe UI", 16, FontStyle.Bold),
-                Location = new Point(22, 18), Size = new Size(480, 38)
+                Location = new Point(22, 18), Size = new Size(390, 38)
             };
-            guide = new Label { Location = new Point(24, 62), Size = new Size(492, 52),
+            var config = new Button { Text = "Настройки", Location = new Point(408, 18), Size = new Size(118, 34),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            config.Click += (s, e) => OpenSettings();
+            guide = new Label { Location = new Point(24, 62), Size = new Size(502, 60),
                 Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
-            UpdateGuide();
-            var caption = new Label { Text = "Или вставь текст сюда:", Location = new Point(24, 117), AutoSize = true };
-            var input = new TextBox
+            var caption = new Label { Text = "Или вставь текст сюда:", Location = new Point(24, 125), AutoSize = true };
+            converterBox = new TextBox
             {
-                Location = new Point(24, 145), Size = new Size(492, 113), Multiline = true,
+                Location = new Point(24, 153), Size = new Size(502, 122), Multiline = true,
                 AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Segoe UI", 11),
                 Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom
             };
-            var apply = new Button { Text = "Исправить", Location = new Point(24, 270), Size = new Size(123, 34),
+            var input = converterBox;
+            converterButton = new Button { Text = "Исправить", Location = new Point(24, 287), Size = new Size(123, 34),
                 Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
-            var copy = new Button { Text = "Скопировать", Location = new Point(154, 270), Size = new Size(126, 34),
+            var copy = new Button { Text = "Скопировать", Location = new Point(154, 287), Size = new Size(125, 34),
                 Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
-            var close = new Button { Text = "Свернуть в трей", Location = new Point(358, 270), Size = new Size(158, 34),
+            var close = new Button { Text = "Свернуть в трей", Location = new Point(368, 287), Size = new Size(158, 34),
                 Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-            var status = new Label { Text = "Настройки и выход — правой кнопкой по значку у часов.",
-                Location = new Point(24, 318), Size = new Size(492, 42), ForeColor = SystemColors.GrayText,
+            var status = new Label { Text = "Закрытие окна не выключает YinYang. Значок остаётся у часов.",
+                Location = new Point(24, 335), Size = new Size(502, 42), ForeColor = SystemColors.GrayText,
                 Anchor = AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right };
-            apply.Click += (s, e) =>
+            converterButton.Click += (s, e) =>
             {
                 bool selected = input.SelectionLength > 0;
                 string original = selected ? input.SelectedText : input.Text;
@@ -251,18 +386,25 @@ namespace YinYang
                 catch (System.Runtime.InteropServices.ExternalException) { status.Text = "Буфер обмена занят. Повтори попытку."; }
             };
             close.Click += (s, e) => panel.Close();
-            panel.Controls.AddRange(new Control[] { intro, guide, caption, input, apply, copy, close, status });
+            panel.FormClosed += (s, e) => { converterBox = null; converterButton = null; };
+            panel.Controls.AddRange(new Control[] { intro, config, guide, caption, input, converterButton, copy, close, status });
+            UpdateStatus();
             panel.Show();
             input.Focus();
         }
 
         protected override void ExitThreadCore()
         {
+            closing = true;
+            tick.Dispose();
+            observer.Dispose();
+            if (options != null) options.Dispose();
             if (panel != null) panel.Dispose();
             expiry.Dispose();
             window.Dispose();
             icon.Visible = false;
             icon.Dispose();
+            brand.Dispose();
             ui.Dispose();
             base.ExitThreadCore();
         }
@@ -271,19 +413,20 @@ namespace YinYang
     internal static class Program
     {
         [STAThread]
-        internal static void Main()
+        internal static void Main(string[] args)
         {
             bool first;
             using (var single = new Mutex(true, @"Local\YinYang.Windows.1", out first))
             {
                 if (!first)
                 {
-                    MessageBox.Show("YinYang уже запущен. Нажми на его значок рядом с часами.", "YinYang");
+                    if (args.Length != 1 || args[0] != "--tray")
+                        MessageBox.Show("YinYang уже запущен. Нажми на его значок рядом с часами.", "YinYang");
                     return;
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new Tray());
+                Application.Run(new Tray(args.Length == 1 && args[0] == "--tray"));
                 GC.KeepAlive(single);
             }
         }
