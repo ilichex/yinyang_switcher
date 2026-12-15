@@ -45,6 +45,8 @@ namespace YinYang
             Convert("hello", "руддщ", "explicit inverse");
             Convert("Запись: ghbdtn rfr ltkf", "Запись: привет как дела", "tail", false);
             Convert("я иду в rbyj    ", "я иду в кино    ", "tail spaces", false);
+            Convert("Ник, ghbdtn как дела", "Ник, привет как дела", "manual whole phrase", false);
+            Assert(Converter.Plan("ghbdtn hello ", false, automatic: true) == null, "automatic only on completed token");
             Convert("Я тут\r\nруддщ", "Я тут\r\nhello", "new line", false);
             Convert("начало hello", "начало руддщ", "last invert", false);
             Convert("привет test@example.org", "привет test@example.org", "email guarded", false);

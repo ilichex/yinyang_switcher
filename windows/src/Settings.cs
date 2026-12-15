@@ -140,12 +140,16 @@ namespace YinYang
             {
                 long length = stream.Length;
                 if (length > maxBytes || length == 0) throw new InvalidDataException("Пустой или слишком большой файл.");
-                using (var copy = new MemoryStream((int)length))
+                var data = new byte[(int)length];
+                int read = 0;
+                while (read < data.Length)
                 {
-                    stream.CopyTo(copy);
-                    if (copy.Length > maxBytes) throw new InvalidDataException("Слишком большой файл.");
-                    return copy.ToArray();
+                    int n = stream.Read(data, read, data.Length - read);
+                    if (n == 0) throw new InvalidDataException("Файл изменился при чтении.");
+                    read += n;
                 }
+                if (stream.ReadByte() != -1) throw new InvalidDataException("Файл изменился при чтении.");
+                return data;
             }
         }
 

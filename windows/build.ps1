@@ -32,6 +32,11 @@ $source = @(Get-ChildItem 'windows/src/*.cs' | ForEach-Object { $_.FullName })
 $test = @(Get-ChildItem 'windows/test/*.cs' | ForEach-Object { $_.FullName })
 & $csc @common /target:winexe /win32manifest:windows/app.manifest /win32icon:windows/YinYang.ico "/out:$out/YinYang.exe" @source
 if ($LASTEXITCODE) { throw "Build failed: $LASTEXITCODE" }
+if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^windows-v([0-9]+\.[0-9]+\.[0-9]+)$') {
+    $expectedVersion = $Matches[1] + '.0'
+    $actualVersion = (Get-Item "$out/YinYang.exe").VersionInfo.FileVersion
+    if ($actualVersion -ne $expectedVersion) { throw "EXE version $actualVersion does not match release $expectedVersion" }
+}
 & $csc @common /target:exe /define:YY_TEST /main:YinYang.Checks "/out:$out/Checks.exe" @source @test
 if ($LASTEXITCODE) { throw "Test compilation failed: $LASTEXITCODE" }
 

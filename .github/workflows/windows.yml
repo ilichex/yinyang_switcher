@@ -25,6 +25,9 @@ jobs:
       - name: Chrome auto opt-in and boundaries
         if: success() || failure()
         run: ./build/windows/Checks.exe auto "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+      - name: Edge auto opt-in and boundaries
+        if: success() || failure()
+        run: ./build/windows/Checks.exe auto "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
       - name: Edge absent from allowlist
         if: success() || failure()
         run: ./build/windows/Checks.exe unlisted "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"

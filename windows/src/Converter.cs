@@ -260,7 +260,7 @@ namespace YinYang
             for (int i = first; i < matches.Count; i++) tokens.Add(Examine(matches[i], spell, learned, layout, automatic));
             if (tokens.Count == 0) return null;
             Token last = tokens[tokens.Count - 1];
-            if (!selected && last.Manual == last.Original && last.Smart == last.Original) return null;
+            if (automatic && last.Manual == last.Original && last.Smart == last.Original) return null;
             foreach (var t in tokens)
             {
                 if (!t.Pending) continue;
@@ -271,7 +271,7 @@ namespace YinYang
                     || (next == null && previous != null && !previous.Pending && previous.Result == t.Result);
                 if (!aligns) { t.Smart = t.Original; t.Result = t.From; }
             }
-            bool smart = selected ? tokens.Exists(t => t.Smart != t.Original) : last.Smart != last.Original;
+            bool smart = automatic ? last.Smart != last.Original : tokens.Exists(t => t.Smart != t.Original);
             if (automatic && !smart) return null;
             int begin = 0;
             if (!selected)
@@ -279,7 +279,8 @@ namespace YinYang
                 // Пробелы уже введены: заменяем вместе с ними, чтобы курсор
                 // остался после слова И пробела, а не между ними.
                 int i = tokens.Count - 1;
-                if (smart) while (i > 0 && tokens[i - 1].Smart != tokens[i - 1].Original) i--;
+                if (smart && !automatic) i = tokens.FindIndex(t => t.Smart != t.Original);
+                else if (smart) while (i > 0 && tokens[i - 1].Smart != tokens[i - 1].Original) i--;
                 begin = tokens[i].Index;
             }
             var result = new StringBuilder();
@@ -291,7 +292,8 @@ namespace YinYang
                 string output = smart ? t.Smart : t.Manual;
                 result.Append(text, pos, t.Index - pos).Append(output);
                 pos = t.Index + t.Original.Length;
-                if (output != t.Original) target = smart ? t.Result : Other(t.From);
+                if (smart && t.Result != Lang.None) target = t.Result;
+                else if (output != t.Original) target = Other(t.From);
             }
             result.Append(text, pos, text.Length - pos);
             string original = text.Substring(begin), replacement = result.ToString();
