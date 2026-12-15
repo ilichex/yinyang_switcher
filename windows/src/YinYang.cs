@@ -420,17 +420,27 @@ namespace YinYang
         internal static void Main(string[] args)
         {
             bool first;
+            const string signal = @"Local\YinYang.Windows.Reopen";
+            bool trayOnly = args.Length == 1 && args[0] == "--tray";
             using (var single = new Mutex(true, @"Local\YinYang.Windows.1", out first))
-            using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\YinYang.Windows.Reopen"))
             {
                 if (!first)
                 {
-                    if (args.Length != 1 || args[0] != "--tray") reopen.Set();
+                    if (!trayOnly)
+                    {
+                        try { using (var existing = EventWaitHandle.OpenExisting(signal)) existing.Set(); }
+                        catch (WaitHandleCannotBeOpenedException)
+                        {
+                            MessageBox.Show("Сначала выйди из старой версии через значок YinYang у часов, затем запусти этот файл.",
+                                "YinYang уже запущен", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                    }
                     return;
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                using (var tray = new Tray(args.Length == 1 && args[0] == "--tray"))
+                using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset, signal))
+                using (var tray = new Tray(trayOnly))
                 {
                     var registration = ThreadPool.RegisterWaitForSingleObject(reopen,
                         (o, timeout) => { if (!timeout) tray.Reopen(); }, null, Timeout.Infinite, false);
