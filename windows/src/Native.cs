@@ -122,6 +122,20 @@ namespace YinYang
             }
         }
 
+#if YY_TEST
+        internal static bool UndoInTest(Target target)
+        {
+            var keys = new Input[4];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                keys[i].kind = 1;
+                keys[i].data.keyboard.key = (ushort)((i == 0 || i == 3) ? 0x11 : 0x5A);
+                keys[i].data.keyboard.flags = i > 1 ? 2u : 0u;
+            }
+            return target.Valid() && SendInput(4, keys, Marshal.SizeOf(typeof(Input))) == 4;
+        }
+#endif
+
         internal static bool SafeKeys(string text)
         {
             if (String.IsNullOrEmpty(text) || text.Length > Converter.Limit) return false;

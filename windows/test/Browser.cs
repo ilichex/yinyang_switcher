@@ -62,8 +62,19 @@ namespace YinYang
             Checks.Assert(changed, id + " hotkey through shipped EXE");
             if (id == "line" && Active(child, id + "-pass"))
             {
-                SendKeys.SendWait("^z");
-                Checks.Assert(Wait(() => Active(child, id + "-undo"), 2000), "undo in browser");
+                Thread.Sleep(260);
+                var undoTarget = new Target();
+                Checks.Assert(undoTarget.ProcessId == child.Id && Active(child, id + "-pass") &&
+                    Native.UndoInTest(undoTarget), "Ctrl+Z on focused synthetic input");
+                bool restored = Wait(() => Active(child, id + "-restored"), 1800);
+                if (!restored)
+                {
+                    if (Active(child, id + "-pass")) Console.WriteLine("Undo diagnostic: no key event");
+                    else if (Active(child, id + "-undo-key")) Console.WriteLine("Undo diagnostic: key only");
+                    else if (Active(child, id + "-changed")) Console.WriteLine("Undo diagnostic: partial undo");
+                    else Console.WriteLine("Undo diagnostic: changed focus");
+                }
+                Checks.Assert(restored, "undo in browser");
             }
         }
 

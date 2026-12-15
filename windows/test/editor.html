@@ -22,9 +22,12 @@ function select() {
   } else if (id === "body") field.setSelectionRange(seed.length, seed.length);
   else field.setSelectionRange(3, 9);
   document.title = "YY-" + id + "-ready";
-  field.addEventListener("input", () => {
+  field.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.code === "KeyZ") document.title = "YY-" + id + "-undo-key";
+  });
+  field.addEventListener("input", event => {
     const value = id === "mail" ? field.textContent : field.value;
-    document.title = "YY-" + id + "-" + (value === expected ? "pass" : value === seed ? "undo" : "changed");
+    document.title = "YY-" + id + "-" + (value === expected ? "pass" : value === seed ? "restored" : "changed-" + value.length + "-" + event.inputType);
   });
 }
 addEventListener("load", () => setTimeout(select, 600));
