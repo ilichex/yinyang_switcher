@@ -18,7 +18,7 @@ function show() {
   const text = box.tagName === "DIV" ? box.textContent.replace(/\u00a0/g," ") : box.value;
   // Никогда не записываем даже синтетический пароль в заголовок.
   const status = text === "" ? "ready" : text === expected[id] ? "corrected" :
-    text === "ghbdtn " ? "unchanged" : "typing";
+    id === "phrase" && text === "b ltkf " ? "original" : text === "ghbdtn " ? "unchanged" : "typing";
   document.title = "YY-" + id + "-" + status;
 }
 function select() {

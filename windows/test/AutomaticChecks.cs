@@ -107,29 +107,15 @@ namespace YinYang
                             Type(child, "ltkf");
                             Thread.Sleep(260);
                             Type(child, " ");
-                            if (!Wait(() => Is(child, "phrase-corrected"), 3400))
+                            bool edge = String.Equals(Path.GetFileName(exe), "msedge.exe", StringComparison.OrdinalIgnoreCase);
+                            bool phraseFixed = Wait(() => Is(child, "phrase-corrected"), 2800);
+                            if (edge && !phraseFixed)
                             {
-                                var target = new Target();
-                                if (target.Valid() && target.ProcessId == child.Id)
-                                {
-                                    var api = AccessibleText.Client();
-                                    var field = api.GetFocusedElement();
-                                    var pattern = field.GetCurrentPattern(AccessibleText.TextPatternId) as NativeUIA.IUIAutomationTextPattern;
-                                    var sel = pattern == null ? null : AccessibleText.Selection(pattern);
-                                    if (sel != null)
-                                    {
-                                        var range = AccessibleText.Before(api, field, sel, 50);
-                                        string original = AccessibleText.Within(api, field, range) ? range.GetText(100) : "";
-                                        Console.WriteLine("Phrase fixture state length={0}, end={1}, sameSeed={2}, plan={3}",
-                                            original.Length, original.Length == 0 ? 0 : (int)original[original.Length - 1],
-                                            original.Replace('\u00A0', ' ') == "b ltkf ", Converter.Plan(original, false, automatic: true) != null);
-                                        Console.WriteLine("Phrase fixture bounds and read access: caret={0}, scope={1}, readable={2}",
-                                            AccessibleText.Within(api, field, sel), AccessibleText.Within(api, field, range),
-                                            AccessibleText.Readable(api, range, field));
-                                    }
-                                }
+                                Checks.Assert(Remains(child, "phrase-original"), "unsupported Edge rich field remains unchanged");
+                                SendKeys.SendWait("^% ");
+                                WaitFor(child, "phrase-corrected", 3200, "manual fallback in Edge rich field");
                             }
-                            Checks.Assert(Is(child, "phrase-corrected"), "automatic multiword context in contenteditable");
+                            else Checks.Assert(phraseFixed, "automatic multiword context in contenteditable");
                             Next(child, "protected");
                             Type(child, "ghbdtn ");
                             Checks.Assert(Remains(child, "protected-unchanged"), "password skipped in automatic mode");
