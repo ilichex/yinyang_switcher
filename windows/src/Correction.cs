@@ -174,7 +174,8 @@ namespace YinYang
             if (initial == null) return Outcome.Unsupported;
             if (!Readable(initial, field) || !SameField(field, target)) return Outcome.Protected;
             bool selected = initial.CompareEndpoints(TextPatternRangeEndpoint.Start, initial, TextPatternRangeEndpoint.End) != 0;
-            var range = initial.Clone();
+            var range = selected ? initial : Selection(pattern);
+            if (range == null) return Outcome.Unsupported;
             if (!selected)
                 range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Converter.Context);
             string original = range.GetText(Converter.Limit + 1);
@@ -188,7 +189,8 @@ namespace YinYang
                 int tail = original.Length - plan.Start - plan.Original.Length;
                 // Браузер может считать один символ emoji как один UIA-символ, а .NET — как два.
                 // Двигаемся от конца и обязательно перепроверяем фактический текст.
-                range = initial.Clone();
+                range = Selection(pattern);
+                if (range == null) return Outcome.Unsupported;
                 range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -tail - plan.Original.Length);
                 if (tail > 0) range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, -tail);
             }

@@ -38,7 +38,14 @@ namespace YinYang
                 if (selection != null && selection.Length == 1)
                 {
                     object readOnly = selection[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute);
-                    Console.WriteLine("selection=1, readOnly={0}", readOnly is bool ? readOnly.ToString() : "unset");
+                    Console.WriteLine("selection=1, readOnly={0}, provider={1}", readOnly is bool ? readOnly.ToString() : "unset",
+                        e.Current.FrameworkId);
+                    try
+                    {
+                        Console.WriteLine("selection length: " + selection[0].GetText(100).Length);
+                        Console.WriteLine("document length: " + ((TextPattern)p).DocumentRange.GetText(100).Length);
+                    }
+                    catch (Exception ex) { Console.WriteLine("Provider diagnostic: " + ex.GetType().Name); }
                 }
             }
         }
