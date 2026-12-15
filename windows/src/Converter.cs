@@ -66,17 +66,17 @@ namespace YinYang
             return lang == Lang.En ? Lang.Ru : lang == Lang.Ru ? Lang.En : Lang.None;
         }
 
+        internal static char FlipChar(char value, Lang from)
+        {
+            if (from == Lang.None) return value;
+            int i = (from == Lang.En ? En : Ru).IndexOf(value);
+            return i < 0 ? value : (from == Lang.En ? Ru : En)[i];
+        }
+
         internal static string Flip(string source, Lang from)
         {
-            if (from == Lang.None) return source;
-            string a = from == Lang.En ? En : Ru;
-            string b = from == Lang.En ? Ru : En;
             var result = source.ToCharArray();
-            for (int n = 0; n < result.Length; n++)
-            {
-                int i = a.IndexOf(result[n]);
-                if (i >= 0) result[n] = b[i];
-            }
+            for (int n = 0; n < result.Length; n++) result[n] = FlipChar(result[n], from);
             return new string(result);
         }
 
@@ -212,10 +212,11 @@ namespace YinYang
                 if (!aligns) { t.Smart = t.Original; t.Result = t.From; }
             }
             bool smart = selected ? tokens.Exists(t => t.Smart != t.Original) : last.Smart != last.Original;
-            int begin = 0, finish = text.Length;
+            int begin = 0;
             if (!selected)
             {
-                finish = last.Index + last.Original.Length;
+                // Пробелы уже введены: заменяем вместе с ними, чтобы курсор
+                // остался после слова И пробела, а не между ними.
                 int i = tokens.Count - 1;
                 if (smart) while (i > 0 && tokens[i - 1].Smart != tokens[i - 1].Original) i--;
                 begin = tokens[i].Index;
@@ -231,8 +232,8 @@ namespace YinYang
                 pos = t.Index + t.Original.Length;
                 if (output != t.Original) target = smart ? t.Result : Other(t.From);
             }
-            result.Append(text, pos, finish - pos);
-            string original = text.Substring(begin, finish - begin), replacement = result.ToString();
+            result.Append(text, pos, text.Length - pos);
+            string original = text.Substring(begin), replacement = result.ToString();
             if (original == replacement) return null;
             return new Change { Start = offset + begin, Original = original, Replacement = replacement, Language = target };
         }

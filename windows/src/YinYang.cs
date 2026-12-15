@@ -60,6 +60,8 @@ namespace YinYang
         private readonly ToolStripMenuItem follow = new ToolStripMenuItem("Переключать раскладку после исправления");
         private int active = -1;
         private bool busy;
+        private Reversal previous;
+        private readonly System.Windows.Forms.Timer expiry = new System.Windows.Forms.Timer { Interval = Reversal.Lifetime };
         private Form panel;
         private Label guide;
 
@@ -93,6 +95,7 @@ namespace YinYang
             icon.Text = "YinYang";
             icon.Visible = true;
             window.Pressed = Start;
+            expiry.Tick += (s, e) => { expiry.Stop(); previous = null; };
             bool first = true;
             int preferred = 0;
             try
@@ -144,10 +147,14 @@ namespace YinYang
             if (busy) return;
             var target = new Target();
             bool layout = follow.Checked;
+            expiry.Stop();
+            Reversal last = previous;
+            previous = null;
+            var latest = new Reversal();
             busy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Outcome outcome = Correction.Run(target, layout);
+                Outcome outcome = Correction.Run(target, layout, last, latest);
                 try
                 {
                     ui.BeginInvoke((Action)delegate
@@ -155,7 +162,9 @@ namespace YinYang
                         busy = false;
                         switch (outcome)
                         {
-                            case Outcome.Changed: break;
+                            case Outcome.Changed:
+                                if (latest.Length > 0) { previous = latest; expiry.Start(); }
+                                break;
                             case Outcome.Unchanged: Notify("Нет слова для исправления. Выдели текст и повтори."); break;
                             case Outcome.Protected: Notify("Это поле защищено или недоступно для редактирования."); break;
                             case Outcome.FocusMoved: Notify("Изменился фокус или выделение. Повтори команду и отпусти клавиши."); break;
@@ -180,7 +189,7 @@ namespace YinYang
             if (guide == null || guide.IsDisposed) return;
             guide.Text = active < 0 ? "Клавиши заняты. Выбери сочетание через меню значка у часов."
                 : "В редакторе выдели текст или поставь курсор после слова.\r\nНажми и отпусти " +
-                    labels[active] + ". Для отмены — Ctrl + Z.";
+                    labels[active] + ". Повтори для отмены.";
         }
 
         // Для поля, не предоставляющего Windows UI Automation. Только ручная вставка.
@@ -250,6 +259,7 @@ namespace YinYang
         protected override void ExitThreadCore()
         {
             if (panel != null) panel.Dispose();
+            expiry.Dispose();
             window.Dispose();
             icon.Visible = false;
             icon.Dispose();

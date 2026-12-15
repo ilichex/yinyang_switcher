@@ -11,8 +11,8 @@ const fields = [...document.querySelectorAll("input,textarea,div")];
 let step = 0;
 function select() {
   const field = fields[step], id = field.id;
-  const seed = id === "body" ? "До руддщ" : "До ghbdtn после";
-  const expected = id === "body" ? "До hello" : "До привет после";
+  const seed = id === "body" ? "До руддщ " : id === "line" ? "До ghbdtn rfr ltkf после" : "До ghbdtn после";
+  const expected = id === "body" ? "До hello " : id === "line" ? "До привет как дела после" : "До привет после";
   if (id === "mail") field.textContent = seed; else field.value = seed;
   field.focus();
   if (id === "mail") {
@@ -20,14 +20,11 @@ function select() {
     range.setStart(field.firstChild, 3); range.setEnd(field.firstChild, 9);
     getSelection().removeAllRanges(); getSelection().addRange(range);
   } else if (id === "body") field.setSelectionRange(seed.length, seed.length);
-  else field.setSelectionRange(3, 9);
+  else field.setSelectionRange(3, id === "line" ? 18 : 9);
   document.title = "YY-" + id + "-ready";
-  field.addEventListener("keydown", event => {
-    if (event.ctrlKey && event.code === "KeyZ") document.title = "YY-" + id + "-undo-key";
-  });
   field.addEventListener("input", event => {
     const value = id === "mail" ? field.textContent : field.value;
-    document.title = "YY-" + id + "-" + (value === expected ? "pass" : value === seed ? "restored" : "changed-" + value.length + "-" + event.inputType);
+    document.title = "YY-" + id + "-" + (value === expected && (id !== "body" || field.selectionStart === expected.length) ? "pass" : value === seed ? "restored" : "changed-" + value.length + "-" + event.inputType);
   });
 }
 addEventListener("load", () => setTimeout(select, 600));

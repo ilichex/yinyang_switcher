@@ -65,14 +65,14 @@ namespace YinYang
             }
         }
 
-        private static async Task<Outcome> Apply(TextBoxBase box)
+        private static async Task<Outcome> Apply(TextBoxBase box, Reversal previous = null, Reversal output = null)
         {
             box.FindForm().Activate();
             box.Focus();
             await Task.Delay(150);
             var target = new Target();
             Assert(target.Focus == box.Handle && target.Valid(), "fixture focus");
-            Outcome result = await Task.Run(() => Correction.Run(target, false));
+            Outcome result = await Task.Run(() => Correction.Run(target, false, previous, output));
             await Task.Delay(180);
             Console.WriteLine("UI result: " + result);
             return result;
@@ -94,8 +94,16 @@ namespace YinYang
                     Assert(await Apply(box) == Outcome.Changed && box.Text == "До привет после", "edit selection");
                     box.Undo();
                     Assert(box.Text == "До ghbdtn после", "edit undo");
+                    box.Text = "Hello, ghbdtn rfr ltkf"; box.SelectAll();
+                    var undo = new Reversal();
+                    Assert(await Apply(box, null, undo) == Outcome.Changed && box.Text == "Hello, привет как дела", "phrase selection");
+                    Assert(undo.Restore("Hello, привет как мама") == null, "changed text invalidates undo");
+                    Assert(await Apply(box, undo) == Outcome.Changed && box.Text == "Hello, ghbdtn rfr ltkf", "repeat hotkey undo");
                     box.Text = "До руддщ"; box.Select(box.TextLength, 0);
                     Assert(await Apply(box) == Outcome.Changed && box.Text == "До hello", "edit caret");
+                    box.Text = "До ghbdtn  "; box.Select(box.TextLength, 0);
+                    Assert(await Apply(box) == Outcome.Changed && box.Text == "До привет  " &&
+                        box.SelectionStart == box.TextLength, "preserve spaces and caret");
                     box.Multiline = true;
                     box.Text = "До ghbdtn\r\nrfr после"; box.Select(3, 11);
                     Assert(await Apply(box) == Outcome.Changed && box.Text == "До привет\r\nкак после", "edit multiline");

@@ -10,7 +10,7 @@ namespace YinYang
 
     internal static class Correction
     {
-        internal static Outcome Run(Target target, bool switchLayout)
+        internal static Outcome Run(Target target, bool switchLayout, Reversal previous = null, Reversal output = null)
         {
             try
             {
@@ -22,9 +22,9 @@ namespace YinYang
                 using (var spelling = new Spelling())
                 {
                     if (cls == "Edit" || cls.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase))
-                        status = PlainEdit.Correct(target, spelling.Known, out next);
+                        status = PlainEdit.Correct(target, spelling.Known, previous, output, out next);
                     else
-                        status = AccessibleText.Correct(target, spelling.Known, out next);
+                        status = AccessibleText.Correct(target, spelling.Known, previous, output, out next);
                 }
                 if (status == Outcome.Changed && switchLayout && target.Valid())
                     Native.ChangeLayout(target.Focus, next);
@@ -91,25 +91,35 @@ namespace YinYang
             return selected && text.Length != end - start ? null : text.ToString();
         }
 
-        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell, out Lang next)
+        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell,
+            Reversal previous, Reversal output, out Lang next)
         {
             next = Lang.None;
             IntPtr hwnd = target.Focus;
             if (!Editable(hwnd)) return Outcome.Protected;
             int start, end, a, b;
             Native.GetSelection(hwnd, out start, out end);
-            string original = Read(hwnd, start, end);
+            int readFrom = start;
+            Change plan = null;
+            if (start == end && previous != null && previous.Matches(target, null, end))
+            {
+                int priorStart = end - previous.Length;
+                plan = previous.Restore(Read(hwnd, priorStart, end));
+                if (plan != null) readFrom = priorStart;
+            }
+            string original = plan == null ? Read(hwnd, start, end) : plan.Original;
             if (original == null) return Outcome.TooLong;
-            Change plan = Converter.Plan(original, start != end, spell);
+            if (plan == null) plan = Converter.Plan(original, start != end, spell);
             if (plan == null) return Outcome.Unchanged;
             if (!target.Valid() || !Editable(hwnd)) return Outcome.FocusMoved;
             Native.GetSelection(hwnd, out a, out b);
-            if (start != a || end != b || Read(hwnd, a, b) != original || !target.Valid()) return Outcome.FocusMoved;
+            if (start != a || end != b || Read(hwnd, readFrom, b) != original || !target.Valid()) return Outcome.FocusMoved;
             int from = end - original.Length + plan.Start;
             int to = from + plan.Original.Length;
             if (start != from || end != to) Native.Message(hwnd, SetSelection, from, new IntPtr(to));
             Native.GetSelection(hwnd, out a, out b);
             if (a != from || b != to || !target.Valid() || !Editable(hwnd)) return Outcome.FocusMoved;
+            if (output != null) output.Save(target, null, from + plan.Replacement.Length, plan);
             IntPtr replacement = Marshal.StringToHGlobalUni(plan.Replacement);
             try { Native.Message(hwnd, ReplaceSelection, 1, replacement); }
             finally { Marshal.ZeroFreeGlobalAllocUnicode(replacement); }
@@ -171,7 +181,8 @@ namespace YinYang
                 a.CompareEndpoints(End, b, End) == 0;
         }
 
-        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell, out Lang next)
+        internal static Outcome Correct(Target target, Func<string, Lang, bool> spell,
+            Reversal previous, Reversal output, out Lang next)
         {
             next = Lang.None;
             var client = Client();
@@ -203,12 +214,22 @@ namespace YinYang
             if (initial == null) return Outcome.Unsupported;
             if (!Readable(initial, field) || !SameField(client, field, target)) return Outcome.Protected;
             bool selected = initial.CompareEndpoints(Start, initial, End) != 0;
+            int[] id = null;
+            try { id = (object)field.GetRuntimeId() as int[]; }
+            catch (COMException) { }
             var range = selected ? initial : initial.Clone();
-            if (!selected) range.MoveEndpointByUnit(Start, Character, -Converter.Context);
-            string original = range.GetText(Converter.Limit + 1);
+            Change plan = null;
+            if (!selected && previous != null && previous.Matches(target, id, -1))
+            {
+                range.MoveEndpointByUnit(Start, Character, -previous.Length);
+                plan = previous.Restore(range.GetText(Converter.Limit + 1));
+                if (plan == null) range = initial.Clone();
+            }
+            if (!selected && plan == null) range.MoveEndpointByUnit(Start, Character, -Converter.Context);
+            string original = plan == null ? range.GetText(Converter.Limit + 1) : plan.Original;
             if (original == null) return Outcome.Unchanged;
             if (original.Length > Converter.Limit) return Outcome.TooLong;
-            var plan = Converter.Plan(original, selected, spell);
+            if (plan == null) plan = Converter.Plan(original, selected, spell);
             if (plan == null) return Outcome.Unchanged;
             if (!Native.SafeKeys(plan.Replacement)) return Outcome.MultiLine;
 
@@ -231,6 +252,7 @@ namespace YinYang
                 if (SameRange(check, range) && check.GetText(Converter.Limit + 1) == plan.Original &&
                     Readable(check, field) && SameField(client, field, target))
                 {
+                    if (output != null) output.Save(target, id, -1, plan);
                     if (!Native.ReplaceByInput(target, plan.Replacement)) return Outcome.InputFailed;
                     next = plan.Language;
                     return Outcome.Changed;
