@@ -175,6 +175,26 @@ namespace YinYang
         {
             next = Lang.None;
             var client = Client();
+            // Chromium создаёт дерево доступности по первому запросу. До готовности
+            // дерево может вернуть саму страницу вместо поля ввода. Проверяем
+            // только метаданные, не читаем содержимое и не повторяем замену.
+            if (Native.ClassName(target.Focus).StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal))
+            {
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    if (!target.Valid()) return Outcome.FocusMoved;
+                    try
+                    {
+                        var probe = client.GetFocusedElement();
+                        if (probe != null && probe.CurrentIsPassword != 0) return Outcome.Protected;
+                        if (attempt > 0 && Editable(probe) && probe.CurrentControlType == ControlEdit &&
+                            probe.GetCurrentPattern(TextPatternId) != null) break;
+                    }
+                    catch (COMException) { }
+                    Thread.Sleep(55);
+                }
+            }
+            if (!target.Valid()) return Outcome.FocusMoved;
             var field = client.GetFocusedElement();
             if (!Editable(field)) return Outcome.Protected;
             var pattern = field.GetCurrentPattern(TextPatternId) as IUIAutomationTextPattern;

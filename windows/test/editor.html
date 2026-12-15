@@ -24,7 +24,7 @@ function select() {
   document.title = "YY-" + id + "-ready";
   field.addEventListener("input", () => {
     const value = id === "mail" ? field.textContent : field.value;
-    document.title = "YY-" + id + "-" + (value === expected ? "pass" : "changed");
+    document.title = "YY-" + id + "-" + (value === expected ? "pass" : value === seed ? "undo" : "changed");
   });
 }
 addEventListener("load", () => setTimeout(select, 600));

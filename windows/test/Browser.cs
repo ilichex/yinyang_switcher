@@ -60,6 +60,11 @@ namespace YinYang
                 Console.WriteLine("Isolated diagnostic: " + Task.Run(() => Correction.Run(current, false)).Result);
             }
             Checks.Assert(changed, id + " hotkey through shipped EXE");
+            if (id == "line" && Active(child, id + "-pass"))
+            {
+                SendKeys.SendWait("^z");
+                Checks.Assert(Wait(() => Active(child, id + "-undo"), 2000), "undo in browser");
+            }
         }
 
         internal static int Run(string chrome)

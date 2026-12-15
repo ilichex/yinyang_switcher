@@ -19,6 +19,9 @@ jobs:
         run: ./build/windows/Checks.exe desktop
       - name: Chrome inputs, textareas and editable mail
         run: ./build/windows/Checks.exe browser "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+      - name: Edge inputs, textareas and editable mail
+        if: success() || failure()
+        run: ./build/windows/Checks.exe browser "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
       - name: Keep only the tested executable, checksum and release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
