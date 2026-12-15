@@ -169,13 +169,50 @@ namespace YinYang
             return secret is bool && !(bool)secret;
         }
 
-        internal static bool Readable(IUIAutomationTextRange range, IUIAutomationElement field)
+        internal static bool Readable(IUIAutomation client, IUIAutomationTextRange range, IUIAutomationElement field)
         {
             object readOnly = range.GetAttributeValue(ReadOnly);
             if (readOnly is bool && (bool)readOnly) return false;
+            if (!(readOnly is bool) && (readOnly == null || client.CheckNotSupported(readOnly) == 0)) return false;
             var value = field.GetCurrentPattern(ValuePatternId) as IUIAutomationValuePattern;
             if (value != null) return value.CurrentIsReadOnly == 0;
             return readOnly is bool && !(bool)readOnly;
+        }
+
+        // Некоторые веб-провайдеры дают диапазон всего документа даже на текстовом поле.
+        // Сначала проверяем ТОЛЬКО идентичность диапазона и ограничиваем его точным полем.
+        // Вне поля не читаем даже пробный символ.
+        internal static bool Within(IUIAutomation client, IUIAutomationElement field, IUIAutomationTextRange range)
+        {
+            var enclosing = range.GetEnclosingElement();
+            IUIAutomationTreeWalker tree = null;
+            for (int level = 0; enclosing != null && level < 9; level++)
+            {
+                if (enclosing.CurrentIsPassword != 0) return false;
+                if (client.CompareElements(enclosing, field) != 0) return true;
+                if (tree == null) tree = client.RawViewWalker;
+                enclosing = tree.GetParentElement(enclosing);
+            }
+            return false;
+        }
+
+        internal static IUIAutomationTextRange Before(IUIAutomation client, IUIAutomationElement field,
+            IUIAutomationTextRange caret, int characters)
+        {
+            var full = caret.Clone();
+            int moved = Math.Abs(full.MoveEndpointByUnit(Start, Character, -characters));
+            if (Within(client, field, full)) return full;
+            int lo = 1, hi = moved - 1;
+            var best = caret;
+            while (lo <= hi)
+            {
+                int midpoint = (lo + hi) / 2;
+                var slice = caret.Clone();
+                slice.MoveEndpointByUnit(Start, Character, -midpoint);
+                if (Within(client, field, slice)) { lo = midpoint + 1; best = slice; }
+                else hi = midpoint - 1;
+            }
+            return best;
         }
 
         internal static IUIAutomationTextRange Selection(IUIAutomationTextPattern pattern)
@@ -227,23 +264,27 @@ namespace YinYang
             if (pattern == null) return Outcome.Unsupported;
             var initial = Selection(pattern);
             if (initial == null) return Outcome.Unsupported;
-            if (!Readable(initial, field) || !SameField(client, field, target)) return Outcome.Protected;
+            if (!Within(client, field, initial) || !Readable(client, initial, field) ||
+                !SameField(client, field, target)) return Outcome.Protected;
             bool selected = initial.CompareEndpoints(Start, initial, End) != 0;
             int[] id = null;
             try { id = (object)field.GetRuntimeId() as int[]; }
             catch (COMException) { }
-            var range = selected ? initial : initial.Clone();
+            var range = initial;
             Change plan = null;
             var previous = intent.Previous;
             if (intent.IsAutomatic && selected) return Outcome.Unchanged;
             if (!selected && previous != null && previous.Matches(target, id, -1))
             {
-                range.MoveEndpointByUnit(Start, Character, -previous.Length);
-                plan = previous.Restore(range.GetText(Converter.Limit + 1));
-                if (plan == null) range = initial.Clone();
+                var prior = Before(client, field, initial, previous.Length);
+                if (Within(client, field, prior) && Readable(client, prior, field) && SameField(client, field, target) &&
+                    intent.Current()) plan = previous.Restore(prior.GetText(Converter.Limit + 1));
+                if (plan != null) range = prior;
             }
-            if (!selected && plan == null) range.MoveEndpointByUnit(Start, Character,
-                -(intent.IsAutomatic ? Boundary.Length : Converter.Context));
+            if (!selected && plan == null) range = Before(client, field, initial,
+                intent.IsAutomatic ? Boundary.Length : Converter.Context);
+            if (!Within(client, field, range) || !Readable(client, range, field) ||
+                !SameField(client, field, target) || !intent.Current()) return Outcome.Protected;
             string original = plan == null ? range.GetText(intent.IsAutomatic ? Boundary.Length + 1 : Converter.Limit + 1) : plan.Original;
             if (original == null) return Outcome.Unchanged;
             if (original.Length > (intent.IsAutomatic ? Boundary.Length : Converter.Limit)) return Outcome.TooLong;
@@ -256,19 +297,19 @@ namespace YinYang
                 int tail = original.Length - plan.Start - plan.Original.Length;
                 // Браузер может считать один символ emoji как один UIA-символ, а .NET — как два.
                 // Двигаемся от конца и обязательно перепроверяем фактический текст.
-                range = initial.Clone();
-                range.MoveEndpointByUnit(Start, Character, -tail - plan.Original.Length);
+                range = Before(client, field, initial, tail + plan.Original.Length);
                 if (tail > 0) range.MoveEndpointByUnit(End, Character, -tail);
             }
             if (!intent.Current() || !SameField(client, field, target) || !SameRange(initial, Selection(pattern)) ||
-                range.GetText(Converter.Limit + 1) != plan.Original || !Readable(range, field)) return Outcome.FocusMoved;
+                !Within(client, field, range) || !Readable(client, range, field) ||
+                range.GetText(Converter.Limit + 1) != plan.Original) return Outcome.FocusMoved;
             if (!selected) range.Select();
             for (int i = 0; i < 10; i++)
             {
                 if (!intent.Current() || !SameField(client, field, target)) return Outcome.FocusMoved;
                 var check = Selection(pattern);
-                if (SameRange(check, range) && check.GetText(Converter.Limit + 1) == plan.Original &&
-                    Readable(check, field) && SameField(client, field, target) && intent.Current())
+                if (SameRange(check, range) && Within(client, field, check) && Readable(client, check, field) &&
+                    check.GetText(Converter.Limit + 1) == plan.Original && SameField(client, field, target) && intent.Current())
                 {
                     intent.Mark(target, id, -1, plan);
                     if (!Native.ReplaceByInput(target, plan.Replacement)) return Outcome.InputFailed;

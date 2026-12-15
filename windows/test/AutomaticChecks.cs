@@ -116,9 +116,8 @@ namespace YinYang
                                     var sel = pattern == null ? null : AccessibleText.Selection(pattern);
                                     if (sel != null)
                                     {
-                                        var range = sel.Clone();
-                                        range.MoveEndpointByUnit((NativeUIA.TextPatternRangeEndpoint)0, (NativeUIA.TextUnit)0, -50);
-                                        string original = range.GetText(100);
+                                        var range = AccessibleText.Before(api, field, sel, 50);
+                                        string original = AccessibleText.Within(api, field, range) ? range.GetText(100) : "";
                                         Console.WriteLine("Phrase fixture state length={0}, end={1}, sameSeed={2}, plan={3}",
                                             original.Length, original.Length == 0 ? 0 : (int)original[original.Length - 1],
                                             original.Replace('\u00A0', ' ') == "b ltkf ", Converter.Plan(original, false, automatic: true) != null);

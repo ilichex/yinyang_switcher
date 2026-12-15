@@ -115,13 +115,14 @@ namespace YinYang
             if (!closed) ready.Set();
         }
 
-        private static bool Eligible(IUIAutomationElement e)
+        private static bool Eligible(IUIAutomation client, IUIAutomationElement e)
         {
             if (!AccessibleText.Editable(e) || e.CurrentIsOffscreen != 0) return false;
             var text = e.GetCurrentPattern(AccessibleText.TextPatternId) as IUIAutomationTextPattern;
             if (text == null) return false;
             var selection = AccessibleText.Selection(text);
-            return selection != null && AccessibleText.Readable(selection, e);
+            return selection != null && AccessibleText.Within(client, e, selection) &&
+                AccessibleText.Readable(client, selection, e);
         }
 
         private static void Unsubscribe(IUIAutomation client, IUIAutomationElement bound, TextSignals sig)
@@ -163,7 +164,7 @@ namespace YinYang
                     {
                         if (client == null) client = AccessibleText.Client();
                         var focus = client.GetFocusedElement();
-                        if (focus == null || focus.CurrentProcessId != target.ProcessId || !Eligible(focus))
+                        if (focus == null || focus.CurrentProcessId != target.ProcessId || !Eligible(client, focus))
                         {
                             Unsubscribe(client, bound, events);
                             bound = null; events = null; previous = null;
@@ -194,7 +195,7 @@ namespace YinYang
                         if (!On() || generation != Volatile.Read(ref revision) || !target.Valid()) return false;
                         if (current == null) return PlainEdit.Editable(target.Focus);
                         var now = client.GetFocusedElement();
-                        return now != null && client.CompareElements(current, now) != 0 && Eligible(now);
+                        return now != null && client.CompareElements(current, now) != 0 && Eligible(client, now);
                     };
                     if (!stillCurrent()) { boundary.Reset(); continue; }
                     var reversal = new Reversal();
