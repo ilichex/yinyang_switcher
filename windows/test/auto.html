@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>YinYang automatic fixture</title>
+<h1>Тест автоисправления</h1>
+<input id="space">
+<textarea id="paste"></textarea>
+<div id="phrase" contenteditable="true" role="textbox" aria-multiline="true" style="border: 1px solid; min-height:2em"></div>
+<input id="protected" type="password">
+<input id="off">
+<input id="scope">
+<input id="field">
+<script>
+const fields = [...document.querySelectorAll("input,textarea,div")];
+let step = 0;
+const expected = {"space":"привет ", "phrase":"и дела "};
+function show() {
+  const box = fields[step], id = box.id;
+  const text = box.tagName === "DIV" ? box.textContent : box.value;
+  // Никогда не записываем даже синтетический пароль в заголовок.
+  const status = text === "" ? "ready" : text === expected[id] ? "corrected" :
+    text === "ghbdtn " ? "unchanged" : "typing";
+  document.title = "YY-" + id + "-" + status;
+}
+function select() {
+  const box = fields[step];
+  box.focus();
+  if (box.id === "field") {
+    box.value = "ghbdtn";
+    box.setSelectionRange(box.value.length, box.value.length);
+    document.title = "YY-field-primed";
+  } else show();
+}
+for (const el of fields) el.addEventListener("input",show);
+addEventListener("load", () => setTimeout(select, 730));
+addEventListener("keydown", event => {
+  if (event.key === "F2" && step + 1 < fields.length) {
+    event.preventDefault();
+    step++;
+    setTimeout(select, 45);
+  } else if (event.key === "F3" && fields[step].id === "paste") {
+    event.preventDefault();
+    fields[step].setRangeText("ghbdtn ", 0, 0, "end");
+    fields[step].dispatchEvent(new InputEvent("input", {inputType:"insertFromPaste"}));
+  }
+});
+</script>

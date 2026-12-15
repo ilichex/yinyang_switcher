@@ -22,6 +22,12 @@ jobs:
       - name: Edge inputs, textareas and editable mail
         if: success() || failure()
         run: ./build/windows/Checks.exe browser "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+      - name: Chrome auto opt-in and boundaries
+        if: success() || failure()
+        run: ./build/windows/Checks.exe auto "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+      - name: Edge absent from allowlist
+        if: success() || failure()
+        run: ./build/windows/Checks.exe unlisted "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
       - name: Keep only the tested executable, checksum and release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

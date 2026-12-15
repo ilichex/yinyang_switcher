@@ -76,7 +76,7 @@ namespace YinYang
             string document = new Uri(Path.GetFullPath("windows/test/editor.html")).AbsoluteUri;
             string args = "--no-first-run --no-default-browser-check --disable-background-networking " +
                 "--disable-sync --disable-default-apps --user-data-dir=\"" + profile + "\" --app=\"" + document + "\"";
-            using (var app = Process.Start(Path.GetFullPath("build/windows/YinYang.exe")))
+            using (var app = Process.Start(Path.GetFullPath("build/windows/YinYang.exe"), "--tray"))
             {
                 try
                 {

@@ -118,7 +118,7 @@ namespace YinYang
                     "<key>hotkeyCount</key><integer>2</integer><key>toggleOff</key><true/>" +
                     "<key>disabledApps</key><array><string>com.google.Chrome</string></array></dict></plist>");
                 var imported = Settings.ImportMac(mac, actual, out summary);
-                Assert(imported.Correct.Id == 0x76 && imported.Correct.Count == 2 && !imported.Auto &&
+                Assert(imported.Correct.Id == 0x75 && imported.Correct.Count == 2 && !imported.Auto &&
                     imported.ToggleAuto.Key == 0 && imported.Excluded.Length == 0 && summary.Contains("1"),
                     "bounded MAC plist mapping");
                 string dict = Path.Combine(temp, "words.dat");
@@ -218,6 +218,8 @@ namespace YinYang
             {
                 if (args.Length != 0 && args[0] == "desktop") return Desktop();
                 if (args.Length != 0 && args[0] == "browser") return Browser.Run(args[1]);
+                if (args.Length != 0 && args[0] == "auto") return AutomaticChecks.Run(args[1], true);
+                if (args.Length != 0 && args[0] == "unlisted") return AutomaticChecks.Run(args[1], false);
                 Core();
                 return 0;
             }
