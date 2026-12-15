@@ -1,0 +1,22 @@
+name: Windows
+on:
+  push:
+    branches: ['windows/native-switcher']
+    tags: ['windows-v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and verify converter
+        run: ./windows/build.ps1
+      - name: Win32 edits and undo
+        run: ./build/windows/Checks.exe desktop
+      - name: Chrome inputs, textareas and editable mail
+        if: success() || failure()
+        run: ./build/windows/Checks.exe browser "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
