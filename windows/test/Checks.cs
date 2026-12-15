@@ -83,6 +83,8 @@ namespace YinYang
             Assert(!boundary.Observe("ghbdtn "), "ignore one-step paste with space");
             Assert(!boundary.Observe("ghbdtn") && boundary.Observe("ghbdtn "), "observe same token ending in one space");
             Assert(!boundary.Observe("other") && !boundary.Observe("ghbdtn "), "no previous match");
+            Assert(!boundary.Observe("ghbdt") && boundary.Observe("ghbdtn "), "coalesced final letter and delimiter");
+            Assert(!boundary.Observe("ghb") && !boundary.Observe("ghbdtn "), "large inserted suffix without a typing trace ignored");
             Assert(!boundary.Observe("ghbdtn") && !boundary.Observe("ghbdtn  "), "ignore repeated space");
             Assert(Converter.Plan("hello ", false, automatic: true) == null, "automatic keeps valid words");
             Assert(Converter.Plan("aquvy ", false, automatic: true) == null, "automatic never flips unknown");

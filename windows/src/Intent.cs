@@ -19,7 +19,7 @@ namespace YinYang
             return bytes;
         }
 
-        private byte[] LastToken(string context, bool completed)
+        private byte[] LastToken(string context, bool completed, int omitEnd = 0)
         {
             if (String.IsNullOrEmpty(context)) return null;
             int n = context.Length - (completed ? 1 : 0);
@@ -27,8 +27,10 @@ namespace YinYang
             int i = n - 1;
             while (i > 0 && !Char.IsWhiteSpace(context[i - 1]) && n - i <= 56) i--;
             if (n - i > 56 || i == 0 && context.Length >= Length) return null;
+            int count = n - i - omitEnd;
+            if (count < 1 || omitEnd != 0 && (count < 3 || !Char.IsLetter(context[n - 1]))) return null;
             using (var hmac = new HMACSHA256(salt))
-                return hmac.ComputeHash(Encoding.Unicode.GetBytes(context.Substring(i, n - i)));
+                return hmac.ComputeHash(Encoding.Unicode.GetBytes(context.Substring(i, count)));
         }
 
         // Для автозамены нужно увидеть слово до пробела, затем тот же текст и один пробел.
@@ -39,7 +41,15 @@ namespace YinYang
             if (IsSpace(context[context.Length - 1]))
             {
                 byte[] candidate = LastToken(context, true);
-                bool same = prior != null && candidate != null && (DateTime.UtcNow - time).TotalSeconds <= 5 && Equal(prior, candidate);
+                var age = DateTime.UtcNow - time;
+                bool same = prior != null && candidate != null && age.TotalSeconds <= 5 && Equal(prior, candidate);
+                // Веб-редактор может объединить уведомления о последней букве и о пробеле.
+                // Допускаем одну добавленную букву лишь к виденному префиксу из трёх и более букв.
+                if (!same && prior != null && age.TotalMilliseconds <= 520)
+                {
+                    byte[] prefix = LastToken(context, true, 1);
+                    same = prefix != null && Equal(prior, prefix);
+                }
                 Reset();
                 return same;
             }

@@ -104,7 +104,9 @@ namespace YinYang
                             Next(child, "phrase");
                             Type(child, "b ");
                             Checks.Assert(Remains(child, "phrase-typing"), "ambiguous single-letter token left alone");
-                            Type(child, "ltkf ");
+                            Type(child, "ltkf");
+                            Thread.Sleep(260);
+                            Type(child, " ");
                             if (!Wait(() => Is(child, "phrase-corrected"), 3400))
                             {
                                 var target = new Target();
@@ -121,6 +123,9 @@ namespace YinYang
                                         Console.WriteLine("Phrase fixture state length={0}, end={1}, sameSeed={2}, plan={3}",
                                             original.Length, original.Length == 0 ? 0 : (int)original[original.Length - 1],
                                             original.Replace('\u00A0', ' ') == "b ltkf ", Converter.Plan(original, false, automatic: true) != null);
+                                        Console.WriteLine("Phrase fixture bounds and read access: caret={0}, scope={1}, readable={2}",
+                                            AccessibleText.Within(api, field, sel), AccessibleText.Within(api, field, range),
+                                            AccessibleText.Readable(api, range, field));
                                     }
                                 }
                             }
