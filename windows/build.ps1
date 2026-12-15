@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $out = 'build/windows'
 New-Item $out -ItemType Directory -Force | Out-Null
+New-Item build/interop -ItemType Directory -Force | Out-Null
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (!(Test-Path "$fx\csc.exe")) { $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
 $csc = Join-Path $fx 'csc.exe'
@@ -21,11 +22,11 @@ $words = foreach ($group in 'ru','en','code') {
 $tlbimp = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\TlbImp.exe'
 if (!(Test-Path $tlbimp)) { $tlbimp = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\TlbImp.exe' }
 if (!(Test-Path $tlbimp)) { throw 'Install Windows SDK .NET Framework 4.8 Tools to build from source.' }
-& $tlbimp "$env:WINDIR\System32\UIAutomationCore.dll" "/out:$out/NativeUIA.dll" /namespace:NativeUIA /silent
+& $tlbimp "$env:WINDIR\System32\UIAutomationCore.dll" "/out:build/interop/NativeUIA.dll" /namespace:NativeUIA /silent
 if ($LASTEXITCODE) { throw 'UI Automation type library import failed' }
 $common = @('/nologo', '/optimize+', '/warnaserror+', '/codepage:65001', '/platform:anycpu',
     '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
-    "/link:$out/NativeUIA.dll",
+    "/link:build/interop/NativeUIA.dll",
     "/resource:$out/words.txt,Words")
 $source = @(Get-ChildItem 'windows/src/*.cs' | ForEach-Object { $_.FullName })
 $test = @(Get-ChildItem 'windows/test/*.cs' | ForEach-Object { $_.FullName })

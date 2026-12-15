@@ -7,12 +7,13 @@
 <input id="password" type="password">
 <input id="locked" readonly>
 <script>
-const id = location.hash.slice(1);
-const field = document.getElementById(id);
-const seed = id === "body" ? "До руддщ" : "До ghbdtn после";
-const expected = id === "body" ? "До hello" : "До привет после";
-if (id === "mail") field.textContent = seed; else field.value = seed;
+const fields = [...document.querySelectorAll("input,textarea,div")];
+let step = 0;
 function select() {
+  const field = fields[step], id = field.id;
+  const seed = id === "body" ? "До руддщ" : "До ghbdtn после";
+  const expected = id === "body" ? "До hello" : "До привет после";
+  if (id === "mail") field.textContent = seed; else field.value = seed;
   field.focus();
   if (id === "mail") {
     const range = document.createRange();
@@ -21,10 +22,17 @@ function select() {
   } else if (id === "body") field.setSelectionRange(seed.length, seed.length);
   else field.setSelectionRange(3, 9);
   document.title = "YY-" + id + "-ready";
+  field.addEventListener("input", () => {
+    const value = id === "mail" ? field.textContent : field.value;
+    document.title = "YY-" + id + "-" + (value === expected ? "pass" : "changed");
+  });
 }
 addEventListener("load", () => setTimeout(select, 600));
-field.addEventListener("input", () => {
-  const value = id === "mail" ? field.textContent : field.value;
-  document.title = "YY-" + id + "-" + (value === expected ? "pass" : "changed");
+addEventListener("keydown", event => {
+  if (event.key === "F2" && step + 1 < fields.length) {
+    event.preventDefault();
+    step++;
+    setTimeout(select, 80);
+  }
 });
 </script>
